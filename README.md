@@ -51,28 +51,22 @@ not select a PDS, organisation, domain or app policy. Generic OIDC/onboarding is
 optional and does not replace AT OAuth. Login and identity linkage never imply
 membership, organisation verification or publishing rights.
 
-## Develop and package
+## Develop
 
-Requires Node.js 24.17.x and pnpm 11.8.0.
+Requires Node.js 24.16.x and pnpm 11.8.0.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm test
 pnpm run format:check
-pnpm run test:package
-pnpm run pack
 ```
 
-Tests use synthetic DNS/HTTP responses and temporary encrypted stores. No running
-PDS, public accounts or external provider activation is required. Package tests
-install archives in an independent directory and check runtime imports,
-TypeScript declarations and the absence of instance-only modules. Builds clean
-generated output before compilation so branch switches cannot leak stale files.
+Tests use synthetic DNS/HTTP responses and temporary encrypted stores. No
+running PDS, public accounts or external provider activation is required.
 
-`pack` produces `dist/loftet-auth-0.5.0.tgz` and
-`dist/loftet-identity-0.6.0.tgz`. Install these exact archives in a consumer,
-commit its vendor files and lockfile, and upgrade deliberately. Packages remain
-private and are not published to a registry. Existing consumers are unchanged.
+Consumers install this repo as a git dependency (`github:org/atproto-identity#<sha>`)
+and pin to a specific commit. The package is private and not published to a
+registry.
 
 ## Boundaries
 
@@ -83,8 +77,7 @@ cross-app SSO. Recovery, account migration, distributed locking and arbitrary
 provider signup are not implemented. Standard OAuth interoperability is tested
 with simulated servers; live provider compatibility must be verified separately.
 
-See [auth API](packages/auth/README.md), [optional onboarding](packages/identity/README.md),
-[HTTP integration](docs/INTEGRATION.md) and [security boundaries](SECURITY.md).
+See [HTTP integration](docs/INTEGRATION.md) and [security boundaries](SECURITY.md).
 
 ## License
 

@@ -11,6 +11,7 @@ import {
   createDecipheriv,
   createHash,
   createHmac,
+  hkdfSync,
   randomBytes,
 } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
@@ -64,8 +65,10 @@ export const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 export const random = () => randomBytes(32).toString("hex");
 
-// Loads a 32-byte key from env, or reads/creates one in the data directory.
-function loadKey(directory: string, secret: string | undefined): Buffer {
+// Loads a 32-byte master key from env, or reads/creates one in the data dir.
+// Subkeys are derived from it via HKDF; the master is never used directly for
+// any cryptographic operation.
+function loadMasterKey(directory: string, secret: string | undefined): Buffer {
   if (secret) {
     if (!/^[a-f0-9]{64}$/i.test(secret))
       throw new Error("AUTH_ENCRYPTION_KEY must be 32 bytes encoded as hex");
@@ -81,15 +84,33 @@ function loadKey(directory: string, secret: string | undefined): Buffer {
     return key;
   }
 }
+
+// HKDF-SHA256 derives a 32-byte subkey bound to `info`. Domain-separated:
+// subkeys with different info strings are cryptographically unrelated.
+function deriveSubkey(master: Buffer, info: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", master, "", info, 32));
+}
 export class AuthStore {
-  key: Buffer;
+  encKey: Buffer;
+  macKey: Buffer;
   db: DatabaseSync;
   constructor(directory: string, secret?: string) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    this.key = loadKey(directory, secret);
-    if (this.key.length !== 32) throw new Error("Invalid auth encryption key");
+    const master = loadMasterKey(directory, secret);
+    if (master.length !== 32) throw new Error("Invalid auth encryption key");
+    // Separate subkeys per cryptographic purpose; key material is never shared.
+    this.encKey = deriveSubkey(master, "atproto-identity/aes-gcm");
+    this.macKey = deriveSubkey(master, "atproto-identity/identity-hmac");
 
     const dbfile = join(directory, "auth.sqlite");
+    // Pre-create with explicit mode so the file never exists with default
+    // umask perms, even briefly. Ignore if it already exists.
+    try {
+      writeFileSync(dbfile, "", { mode: 0o600, flag: "wx" });
+    } catch (e) {
+      if (!(e instanceof Error) || !("code" in e) || e.code !== "EEXIST")
+        throw e;
+    }
     this.db = new DatabaseSync(dbfile);
     chmodSync(dbfile, 0o600);
     this.db.exec(SCHEMA);
@@ -102,7 +123,7 @@ export class AuthStore {
   }
   encrypt(value: unknown, context: string) {
     const iv = randomBytes(IV_LENGTH);
-    const cipher = createCipheriv("aes-256-gcm", this.key, iv);
+    const cipher = createCipheriv("aes-256-gcm", this.encKey, iv);
     cipher.setAAD(Buffer.from(context));
     const ciphertext = Buffer.concat([
       cipher.update(JSON.stringify(value), "utf8"),
@@ -114,10 +135,12 @@ export class AuthStore {
   }
   decrypt(value: string, context: string): unknown {
     const data = Buffer.from(value, "base64");
+    if (data.length < IV_LENGTH + TAG_LENGTH)
+      throw new Error("Malformed ciphertext");
     const iv = data.subarray(0, IV_LENGTH);
     const tag = data.subarray(IV_LENGTH, IV_LENGTH + TAG_LENGTH);
     const ciphertext = data.subarray(IV_LENGTH + TAG_LENGTH);
-    const decipher = createDecipheriv("aes-256-gcm", this.key, iv);
+    const decipher = createDecipheriv("aes-256-gcm", this.encKey, iv);
     decipher.setAAD(Buffer.from(context));
     decipher.setAuthTag(tag);
     return JSON.parse(
@@ -211,7 +234,7 @@ export class AuthStore {
       });
   }
   identityKey(identity: Pick<VerifiedIdentity, "issuer" | "subject">) {
-    return createHmac("sha256", this.key)
+    return createHmac("sha256", this.macKey)
       .update(JSON.stringify([identity.issuer, identity.subject]))
       .digest("hex");
   }
