@@ -4,15 +4,15 @@ import type {
   AtprotoProvider,
   AuthRequest,
   VerifiedIdentity,
-} from "../packages/auth/types.ts";
+} from "../src/auth/types.ts";
 import { TestResponse, required, testSession } from "./helpers.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AuthStore, hash } from "../packages/auth/store.ts";
-import { IdentityGateway } from "../packages/identity/gateway.ts";
+import { AuthStore, hash } from "../src/auth/store.ts";
+import { IdentityGateway } from "../src/identity/gateway.ts";
 const origin = "https://app.example",
   did = "did:plc:abcdefghijklmnopqrstuvwx";
 function setup(t: TestContext) {
@@ -223,7 +223,7 @@ test("ambiguous creation failure persists a review marker across gateway restart
   };
   await assert.rejects(
     () => f.auth.createIdentityAccount(f.req, { handle: "enroll-alice.test" }),
-    /usikkert/,
+    /uncertain/,
   );
   const restarted = new IdentityGateway({
     store: f.store,
@@ -263,7 +263,7 @@ test("handle reservations block another identity, including case variants and af
   await f.login();
   await assert.rejects(
     () => f.auth.createIdentityAccount(f.req, { handle: "ENROLL-ALICE.TEST" }),
-    /reservert/,
+    /reserved/,
   );
   assert.equal(
     f.store.get("identity-signup", f.store.identityKey(f.identity)),
@@ -291,7 +291,7 @@ test("unexpected adapter account remains under review rather than linking a diff
   f.provisioner.create = async () => ({ did, handle: "another.test" });
   await assert.rejects(
     () => f.auth.createIdentityAccount(f.req, { handle: "enroll-alice.test" }),
-    /usikkert/,
+    /uncertain/,
   );
   assert.equal(required(f.auth.state(f.req).onboarding).needsReview, true);
 });

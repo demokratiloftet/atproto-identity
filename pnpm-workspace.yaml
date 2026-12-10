@@ -1,5 +1,3 @@
-packages:
-  - packages/*
 allowBuilds:
   core-js: false
 

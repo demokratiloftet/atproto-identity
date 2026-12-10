@@ -7,7 +7,7 @@ import {
   AuthStore,
   createAtprotoProvider,
   createPdsHandleResolver,
-} from "../packages/auth/index.ts";
+} from "../src/index.ts";
 
 test("consumer scope is preserved in HTTPS and loopback OAuth metadata", () => {
   const directory = mkdtempSync(join(tmpdir(), "identity-scope-"));
@@ -95,9 +95,7 @@ test("injected PDS handle resolution stays on the configured transport and PLC",
   const did = "did:plc:abcdefghijklmnopqrstuvwx";
   const requests: URL[] = [];
   try {
-    const request: import("../packages/auth/types.ts").Fetch = async (
-      input,
-    ) => {
+    const request: import("../src/auth/types.ts").Fetch = async (input) => {
       const url = new URL(input instanceof Request ? input.url : input);
       requests.push(url);
       if (url.origin === "http://pds.test") {

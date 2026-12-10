@@ -8,8 +8,48 @@
     "node": ">=24.16 <25",
     "pnpm": ">=11 <12"
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./atproto": {
+      "types": "./dist/auth/atproto.d.ts",
+      "import": "./dist/auth/atproto.js"
+    },
+    "./session": {
+      "types": "./dist/auth/service.d.ts",
+      "import": "./dist/auth/service.js"
+    },
+    "./store": {
+      "types": "./dist/auth/store.d.ts",
+      "import": "./dist/auth/store.js"
+    },
+    "./oidc": {
+      "types": "./dist/auth/oidc.d.ts",
+      "import": "./dist/auth/oidc.js"
+    },
+    "./transport": {
+      "types": "./dist/auth/transport.d.ts",
+      "import": "./dist/auth/transport.js"
+    },
+    "./gateway": {
+      "types": "./dist/identity/gateway.d.ts",
+      "import": "./dist/identity/gateway.js"
+    },
+    "./handles": {
+      "types": "./dist/identity/handles.d.ts",
+      "import": "./dist/identity/handles.js"
+    }
+  },
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks || true",
+    "prepare": "pnpm build",
+    "setup": "git config core.hooksPath .githooks && pnpm install",
     "build": "tsc --build",
     "typecheck": "tsc --build",
     "pretest": "pnpm run build",
@@ -18,13 +58,18 @@
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
+  "dependencies": {
+    "@atproto-labs/fetch-node": "0.4.6",
+    "@atproto/did": "0.5.6",
+    "@atproto/oauth-client-node": "0.5.21",
+    "@atproto/syntax": "0.7.9",
+    "openid-client": "6.9.1"
+  },
   "devDependencies": {
     "@types/node": "24.19.1",
     "jose": "6.2.18",
     "prettier": "3.10.1",
-    "typescript": "7.0.2",
-    "@atproto-identity/auth": "workspace:*",
-    "@atproto-identity/identity": "workspace:*"
+    "typescript": "7.0.2"
   },
   "packageManager": "pnpm@11.8.0"
 }

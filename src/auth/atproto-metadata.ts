@@ -1,3 +1,8 @@
+/**
+ * [WIRING] Builds the OAuth client metadata JSON the host app serves at
+ * /auth/client-metadata.json. Validates app origin (HTTPS or loopback only)
+ * and enforces the atproto scope. Pure config, no runtime state.
+ */
 import {
   buildAtprotoLoopbackClientMetadata,
   type NodeOAuthClientOptions,

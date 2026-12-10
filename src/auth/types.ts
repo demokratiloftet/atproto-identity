@@ -1,3 +1,9 @@
+/**
+ * [TYPES — low-risk]
+ * Shared type definitions for the auth layer. No runtime code. StoredRecords
+ * powers the typed overloads on AuthStore.get/set/take; the rest are DTOs for
+ * request/response shapes and provider contracts.
+ */
 import type { IncomingHttpHeaders, OutgoingHttpHeader } from "node:http";
 import type { NodeOAuthClient } from "@atproto/oauth-client-node";
 

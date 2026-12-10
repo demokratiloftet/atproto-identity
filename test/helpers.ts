@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { AuthResponse, AtprotoSession } from "../packages/auth/types.ts";
+import type { AuthResponse, AtprotoSession } from "../src/auth/types.ts";
 import type { SQLOutputValue } from "node:sqlite";
 
 export class TestResponse implements AuthResponse {

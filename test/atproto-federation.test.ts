@@ -6,10 +6,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AuthStore } from "../packages/auth/store.ts";
-import { createAtprotoProvider } from "../packages/auth/atproto.ts";
-import { AuthService } from "../packages/auth/service.ts";
-import { publicFetch } from "../packages/auth/public-transport.ts";
+import { AuthStore } from "../src/auth/store.ts";
+import { createAtprotoProvider } from "../src/auth/atproto.ts";
+import { AuthService } from "../src/auth/service.ts";
+import { publicFetch } from "../src/auth/public-transport.ts";
 import { TestResponse } from "./helpers.ts";
 
 const accounts = [

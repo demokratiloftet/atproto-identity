@@ -1,0 +1,21 @@
+export { AuthStore, hash, random } from "./auth/store.ts";
+export { restrictedFetch } from "./auth/transport.ts";
+export { publicFetch } from "./auth/public-transport.ts";
+export { OidcProvider } from "./auth/oidc.ts";
+export { AuthService } from "./auth/service.ts";
+export {
+  createAtprotoProvider,
+  atprotoClientMetadata,
+  createPdsHandleResolver,
+} from "./auth/atproto.ts";
+export type {
+  AtprotoProviderOptions,
+  AtprotoMetadataOptions,
+} from "./auth/atproto.ts";
+export type { AuthServiceOptions } from "./auth/service.ts";
+export type * from "./auth/types.ts";
+
+export { IdentityGateway } from "./identity/gateway.ts";
+export { HandleProvisioner } from "./identity/handles.ts";
+export type { IdentityGatewayOptions } from "./identity/gateway.ts";
+export type * from "./identity/types.ts";

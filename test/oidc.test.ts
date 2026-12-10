@@ -1,10 +1,10 @@
-import type { Fetch } from "../packages/auth/types.ts";
+import type { Fetch } from "../src/auth/types.ts";
 import type { JWTPayload } from "jose";
 import { formBody } from "./helpers.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
-import { OidcProvider } from "../packages/auth/oidc.ts";
+import { OidcProvider } from "../src/auth/oidc.ts";
 const issuer = "https://identity.example",
   origin = "https://app.example",
   clientId = "test-client";

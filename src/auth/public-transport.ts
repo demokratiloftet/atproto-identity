@@ -1,3 +1,9 @@
+/**
+ * [IMPORTANT] publicFetch — the SSRF-safe fetch used for every outbound
+ * network call in production: OIDC discovery, token exchange, DID resolution,
+ * PDS calls. ~15 lines of config wrapping @atproto-labs/fetch-node. Verify
+ * ssrfProtection, allowHttp, and timeout values are correct.
+ */
 import { safeFetchWrap } from "@atproto-labs/fetch-node";
 import type { Fetch } from "./types.ts";
 

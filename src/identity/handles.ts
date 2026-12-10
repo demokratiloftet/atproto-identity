@@ -1,3 +1,10 @@
+/**
+ * [IMPORTANT] HandleProvisioner — namespace policy around app-supplied account
+ * creation. Decides whether a requested handle (e.g. alice.example.no) is
+ * allowed in one of this app's namespaces, enforces reserved names and the
+ * .test TLD gate. Structural validation delegated to @atproto/syntax; policy
+ * lives here. Bug = user gets an invalid or unintended handle.
+ */
 import type {
   AccountInput,
   Namespace,
@@ -5,18 +12,12 @@ import type {
   Provisioner,
 } from "./types.ts";
 import { randomBytes } from "node:crypto";
+import {
+  ensureValidHandle,
+  isValidTld,
+  normalizeHandle,
+} from "@atproto/syntax";
 
-const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const forbidden = new Set([
-  "alt",
-  "arpa",
-  "example",
-  "internal",
-  "invalid",
-  "local",
-  "localhost",
-  "onion",
-]);
 const reserved = new Set([
   "admin",
   "www",
@@ -28,6 +29,17 @@ const reserved = new Set([
 ]);
 const fail = (message: string) =>
   Object.assign(new Error(message), { status: 400 });
+
+// @atproto/syntax enforces RFC-compliant structure and all DISALLOWED_TLDS
+// except `.test`, which we gate behind allowTest for isolated development.
+function structurallyValid(handle: string, allowTest: boolean): boolean {
+  try {
+    ensureValidHandle(handle);
+  } catch {
+    return false;
+  }
+  return isValidTld(handle) && (allowTest || !handle.endsWith(".test"));
+}
 
 // Domain ownership and DNS/PDS setup are operator responsibilities. This class
 // authorizes names; it never interprets an OIDC login as proof of domain control.
@@ -48,14 +60,11 @@ export class HandleProvisioner implements Provisioner {
     this.namespaces = namespaces.map(({ domain, providers, adapter }) => {
       if (typeof domain !== "string") throw fail("Domain required");
       domain = domain.toLowerCase();
-      const labels = domain.split("."),
-        tld = labels.at(-1) ?? "";
+      // Single-label `test` is a dev-only escape hatch; otherwise require a
+      // structurally valid domain with at least two labels.
+      const isTestEscape = allowTest && domain === "test";
       if (
-        !labels.every((part) => label.test(part)) ||
-        !/^[a-z]/.test(tld) ||
-        forbidden.has(tld) ||
-        (tld === "test" && !allowTest) ||
-        (labels.length < 2 && !(allowTest && domain === "test")) ||
+        (!isTestEscape && !structurallyValid(domain, allowTest)) ||
         domain.length > 180 ||
         seen.has(domain)
       )
@@ -81,24 +90,23 @@ export class HandleProvisioner implements Provisioner {
       .map((n) => ({ domain: n.domain }));
   }
   namespace(handle: unknown, { provider }: Partial<ProvisionContext> = {}) {
-    if (typeof handle !== "string") throw fail("Velg et brukernavn.");
-    const normalized = handle.toLowerCase(),
-      dot = normalized.indexOf(".");
-    const name = normalized.slice(0, dot),
+    if (typeof handle !== "string") throw fail("Choose a handle.");
+    const normalized = normalizeHandle(handle);
+    // Exact domain match prevents suffix spoofing; structurallyValid covers
+    // label shape and TLD policy via @atproto/syntax.
+    const dot = normalized.indexOf("."),
+      name = normalized.slice(0, Math.max(dot, 0)),
       domain = normalized.slice(dot + 1);
     const ns = this.namespaces.find(
       (n) => n.domain === domain && n.providers.has(provider ?? ""),
     );
     if (
-      dot < 1 ||
-      !label.test(name) ||
+      !ns ||
+      !structurallyValid(normalized, true) ||
       reserved.has(name) ||
-      normalized.length > 244 ||
-      !ns
+      normalized.length > 244
     )
-      throw fail(
-        "Brukernavnet eller domenet er ikke tillatt for denne innloggingen.",
-      );
+      throw fail("Handle or domain is not allowed for this sign-in.");
     return ns;
   }
   suggest({ provider }: ProvisionContext) {
@@ -115,7 +123,7 @@ export class HandleProvisioner implements Provisioner {
       !("handle" in input) ||
       typeof input.handle !== "string"
     )
-      throw fail("Velg et brukernavn.");
+      throw fail("Choose a handle.");
     const ns = this.namespace(input.handle, context);
     ns.adapter.validate({ ...input, handle: input.handle.toLowerCase() });
   }

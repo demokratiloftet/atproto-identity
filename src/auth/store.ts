@@ -1,3 +1,9 @@
+/**
+ * [CRITICAL] AuthStore — encrypted SQLite persistence. Every secret the
+ * library remembers between requests (sessions, OAuth tokens, identity links,
+ * audit log) lives here, AES-256-GCM encrypted with per-row AAD binding.
+ * Bug here = data compromise or wrong identity binding.
+ */
 import type { StoredRecords, VerifiedIdentity } from "./types.ts";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -5,49 +11,119 @@ import {
   createDecipheriv,
   createHash,
   createHmac,
+  hkdfSync,
   randomBytes,
 } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
+
+// AES-GCM frame layout: [12-byte IV][16-byte auth tag][ciphertext].
+const IV_LENGTH = 12;
+const TAG_LENGTH = 16;
+
+const SCHEMA = `
+  PRAGMA journal_mode=WAL;
+  PRAGMA foreign_keys=ON;
+  PRAGMA busy_timeout=5000;
+
+  CREATE TABLE IF NOT EXISTS kv (
+    namespace TEXT NOT NULL,
+    key       TEXT NOT NULL,
+    value     TEXT NOT NULL,
+    expires   INTEGER NOT NULL,
+    PRIMARY KEY(namespace, key)
+  );
+
+  CREATE TABLE IF NOT EXISTS accounts (
+    did     TEXT PRIMARY KEY,
+    created INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS links (
+    did           TEXT NOT NULL,
+    provider      TEXT NOT NULL,
+    identity_hash TEXT UNIQUE NOT NULL,
+    value         TEXT NOT NULL,
+    PRIMARY KEY(did, provider)
+  );
+
+  CREATE TABLE IF NOT EXISTS identity_logins (
+    identity_hash TEXT PRIMARY KEY,
+    did           TEXT UNIQUE NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS audit (
+    id       INTEGER PRIMARY KEY,
+    did      TEXT NOT NULL,
+    provider TEXT,
+    action   TEXT NOT NULL,
+    at       INTEGER NOT NULL
+  );
+`;
+
 export const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 export const random = () => randomBytes(32).toString("hex");
+
+// Loads a 32-byte master key from env, or reads/creates one in the data dir.
+// Subkeys are derived from it via HKDF; the master is never used directly for
+// any cryptographic operation.
+function loadMasterKey(directory: string, secret: string | undefined): Buffer {
+  if (secret) {
+    if (!/^[a-f0-9]{64}$/i.test(secret))
+      throw new Error("AUTH_ENCRYPTION_KEY must be 32 bytes encoded as hex");
+    return Buffer.from(secret, "hex");
+  }
+  const keyfile = join(directory, "encryption.key");
+  try {
+    return readFileSync(keyfile);
+  } catch (e) {
+    if (!(e instanceof Error) || !("code" in e) || e.code !== "ENOENT") throw e;
+    const key = randomBytes(32);
+    writeFileSync(keyfile, key, { mode: 0o600, flag: "wx" });
+    return key;
+  }
+}
+
+// HKDF-SHA256 derives a 32-byte subkey bound to `info`. Domain-separated:
+// subkeys with different info strings are cryptographically unrelated.
+function deriveSubkey(master: Buffer, info: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", master, "", info, 32));
+}
 export class AuthStore {
-  key: Buffer;
+  encKey: Buffer;
+  macKey: Buffer;
   db: DatabaseSync;
   constructor(directory: string, secret?: string) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const keyfile = join(directory, "encryption.key");
-    if (secret && !/^[a-f0-9]{64}$/i.test(secret))
-      throw new Error("AUTH_ENCRYPTION_KEY must be 32 bytes encoded as hex");
-    if (secret) this.key = Buffer.from(secret, "hex");
-    else {
-      try {
-        this.key = readFileSync(keyfile);
-      } catch (e) {
-        if (!(e instanceof Error) || !("code" in e) || e.code !== "ENOENT")
-          throw e;
-        this.key = randomBytes(32);
-        writeFileSync(keyfile, this.key, { mode: 0o600, flag: "wx" });
-      }
+    const master = loadMasterKey(directory, secret);
+    if (master.length !== 32) throw new Error("Invalid auth encryption key");
+    // Separate subkeys per cryptographic purpose; key material is never shared.
+    this.encKey = deriveSubkey(master, "atproto-identity/aes-gcm");
+    this.macKey = deriveSubkey(master, "atproto-identity/identity-hmac");
+
+    const dbfile = join(directory, "auth.sqlite");
+    // Pre-create with explicit mode so the file never exists with default
+    // umask perms, even briefly. Ignore if it already exists.
+    try {
+      writeFileSync(dbfile, "", { mode: 0o600, flag: "wx" });
+    } catch (e) {
+      if (!(e instanceof Error) || !("code" in e) || e.code !== "EEXIST")
+        throw e;
     }
-    if (this.key.length !== 32) throw new Error("Invalid auth encryption key");
-    this.db = new DatabaseSync(join(directory, "auth.sqlite"));
-    chmodSync(join(directory, "auth.sqlite"), 0o600);
-    this.db
-      .exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
-      CREATE TABLE IF NOT EXISTS kv (namespace TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(namespace,key));
-      CREATE TABLE IF NOT EXISTS accounts (did TEXT PRIMARY KEY, created INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS links (did TEXT NOT NULL, provider TEXT NOT NULL, identity_hash TEXT UNIQUE NOT NULL, value TEXT NOT NULL, PRIMARY KEY(did,provider));
-      CREATE TABLE IF NOT EXISTS identity_logins (identity_hash TEXT PRIMARY KEY, did TEXT UNIQUE NOT NULL);
-      CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, did TEXT NOT NULL, provider TEXT, action TEXT NOT NULL, at INTEGER NOT NULL);`);
+    this.db = new DatabaseSync(dbfile);
+    chmodSync(dbfile, 0o600);
+    this.db.exec(SCHEMA);
+
+    // Prune expired rows; probe the key by reading a known marker, writing it
+    // on first run so a wrong key will fail on next open.
     this.db.prepare("DELETE FROM kv WHERE expires < ?").run(Date.now());
-    const check = this.get("meta", "key-check");
-    if (!check) this.set("meta", "key-check", { ok: true });
+    if (!this.get("meta", "key-check"))
+      this.set("meta", "key-check", { ok: true });
   }
   encrypt(value: unknown, context: string) {
-    const iv = randomBytes(12),
-      cipher = createCipheriv("aes-256-gcm", this.key, iv);
+    const iv = randomBytes(IV_LENGTH);
+    const cipher = createCipheriv("aes-256-gcm", this.encKey, iv);
     cipher.setAAD(Buffer.from(context));
     const ciphertext = Buffer.concat([
       cipher.update(JSON.stringify(value), "utf8"),
@@ -58,19 +134,19 @@ export class AuthStore {
     );
   }
   decrypt(value: string, context: string): unknown {
-    const data = Buffer.from(value, "base64"),
-      decipher = createDecipheriv(
-        "aes-256-gcm",
-        this.key,
-        data.subarray(0, 12),
-      );
+    const data = Buffer.from(value, "base64");
+    if (data.length < IV_LENGTH + TAG_LENGTH)
+      throw new Error("Malformed ciphertext");
+    const iv = data.subarray(0, IV_LENGTH);
+    const tag = data.subarray(IV_LENGTH, IV_LENGTH + TAG_LENGTH);
+    const ciphertext = data.subarray(IV_LENGTH + TAG_LENGTH);
+    const decipher = createDecipheriv("aes-256-gcm", this.encKey, iv);
     decipher.setAAD(Buffer.from(context));
-    decipher.setAuthTag(data.subarray(12, 28));
+    decipher.setAuthTag(tag);
     return JSON.parse(
-      Buffer.concat([
-        decipher.update(data.subarray(28)),
-        decipher.final(),
-      ]).toString("utf8"),
+      Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
+        "utf8",
+      ),
     );
   }
   set<N extends string>(
@@ -158,7 +234,7 @@ export class AuthStore {
       });
   }
   identityKey(identity: Pick<VerifiedIdentity, "issuer" | "subject">) {
-    return createHmac("sha256", this.key)
+    return createHmac("sha256", this.macKey)
       .update(JSON.stringify([identity.issuer, identity.subject]))
       .digest("hex");
   }
@@ -185,19 +261,17 @@ export class AuthStore {
         "SELECT did,provider,identity_hash FROM links WHERE identity_hash=? OR (did=? AND provider=?)",
       )
       .all(digest, did, provider);
-    if (
-      existing.length &&
-      !(
-        login &&
-        existing.length === 1 &&
-        existing[0].did === did &&
-        existing[0].provider === provider &&
-        existing[0].identity_hash === digest
-      )
-    )
+    // The login path tolerates re-linking the exact same identity (idempotent
+    // sign-in). Any other overlap means a collision and must be rejected.
+    const sameRow =
+      existing.length === 1 &&
+      existing[0].did === did &&
+      existing[0].provider === provider &&
+      existing[0].identity_hash === digest;
+    if (existing.length && !(login && sameRow))
       throw Object.assign(
         new Error(
-          "Identiteten er allerede koblet. Fjern en eksisterende kobling først; kontoer slås aldri sammen automatisk.",
+          "Identity is already linked. Remove an existing link first; accounts are never merged automatically.",
         ),
         { status: 409 },
       );

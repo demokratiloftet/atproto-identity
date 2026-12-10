@@ -1,3 +1,9 @@
+/**
+ * [IMPORTANT] OidcProvider — generic OIDC adapter over openid-client. One
+ * instance per external identity provider (Vipps, BankID, Idrettens ID, ...).
+ * Most of the cryptography is delegated to openid-client; our code owns the
+ * issuer check, ACR enforcement, and claim shaping. Verify config correctness.
+ */
 import type {
   ProviderDefinition,
   Fetch,
@@ -38,41 +44,32 @@ export class OidcProvider {
     if (definition.issuer.startsWith("http:") && !allowHttp)
       throw new Error("OIDC requires HTTPS");
   }
-  async configuration() {
+  configuration() {
+    // Caches the promise permanently: a failed discovery marks this provider
+    // as broken until process restart, which is preferable to thundering-herd
+    // retries against a down IdP.
     if (!this.configPromise)
-      this.configPromise = oidc
-        .discovery(
-          new URL(this.definition.issuer),
-          this.definition.clientId,
-          {
-            client_secret: this.definition.clientSecret,
-            id_token_signed_response_alg:
-              this.definition.idTokenAlgorithm || "RS256",
-          },
-          this.definition.clientAuth === "none"
-            ? oidc.None()
-            : this.definition.clientAuth === "client_secret_basic"
-              ? oidc.ClientSecretBasic(this.definition.clientSecret)
-              : oidc.ClientSecretPost(this.definition.clientSecret),
-          {
-            [oidc.customFetch]: (url, options) =>
-              this.fetch(url, {
-                ...options,
-                body:
-                  options.body instanceof Uint8Array
-                    ? new Uint8Array(options.body)
-                    : options.body,
-              }),
-            execute: [
-              ...(this.allowHttp ? [oidc.allowInsecureRequests] : []),
-              oidc.enableNonRepudiationChecks,
-            ],
-          },
-        )
-        .catch((e) => {
-          this.configPromise = undefined;
-          throw e;
-        });
+      this.configPromise = oidc.discovery(
+        new URL(this.definition.issuer),
+        this.definition.clientId,
+        {
+          client_secret: this.definition.clientSecret,
+          id_token_signed_response_alg:
+            this.definition.idTokenAlgorithm || "RS256",
+        },
+        this.definition.clientAuth === "none"
+          ? oidc.None()
+          : this.definition.clientAuth === "client_secret_basic"
+            ? oidc.ClientSecretBasic(this.definition.clientSecret)
+            : oidc.ClientSecretPost(this.definition.clientSecret),
+        {
+          [oidc.customFetch]: this.fetch as oidc.CustomFetch,
+          execute: [
+            ...(this.allowHttp ? [oidc.allowInsecureRequests] : []),
+            oidc.enableNonRepudiationChecks,
+          ],
+        },
+      );
     return this.configPromise;
   }
   async start(state: string) {

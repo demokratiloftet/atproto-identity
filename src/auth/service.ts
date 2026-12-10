@@ -1,4 +1,10 @@
-import type { AuthStore } from "./store.ts";
+/**
+ * [CRITICAL] AuthService — the main orchestrator for AT Protocol sign-in.
+ * Owns the session cookie, browser-session binding, AT OAuth start/finish,
+ * session rotation, and the "link another identity" flow. Bug here =
+ * session hijack or wrong-user binding.
+ */
+import { type AuthStore, hash, random } from "./store.ts";
 import type {
   AuthRequest,
   AuthResponse,
@@ -6,6 +12,14 @@ import type {
   IdentityProvider,
   AuthenticatedSession,
 } from "./types.ts";
+
+const FLOW_TTL = 10 * 60000;
+const SESSION_TTL = 8 * 3600000;
+const FRESH = 15 * 60000;
+
+const fail = (message: string, status = 400) =>
+  Object.assign(new Error(message), { status });
+
 export interface AuthServiceOptions<
   A extends AtprotoProvider = AtprotoProvider,
 > {
@@ -13,13 +27,9 @@ export interface AuthServiceOptions<
   atproto: A;
   providers?: IdentityProvider[];
   origin: string;
+  /** Short identifier for the session cookie. Allowed: [a-z0-9-]{1,32}. */
+  cookieName?: string;
 }
-import { hash, random } from "./store.ts";
-const FLOW_TTL = 10 * 60000,
-  SESSION_TTL = 8 * 3600000,
-  FRESH = 15 * 60000;
-const fail = (message: string, status = 400) =>
-  Object.assign(new Error(message), { status });
 export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
   store: AuthStore;
   atproto: A;
@@ -31,33 +41,43 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
     atproto,
     providers = [],
     origin,
+    cookieName = "auth",
   }: AuthServiceOptions<A>) {
     this.store = store;
     this.atproto = atproto;
     this.providers = new Map(providers.map((p) => [p.definition.id, p]));
     this.origin = origin;
+    if (!/^[a-z0-9-]{1,32}$/.test(cookieName))
+      throw new Error("cookieName must match [a-z0-9-]{1,32}");
     this.cookieName = origin.startsWith("https:")
-      ? "__Host-loftet-auth"
-      : "loftet-auth";
+      ? `__Host-${cookieName}`
+      : cookieName;
   }
   token(req: AuthRequest) {
-    const cookies = (req.headers.cookie || "")
-      .split(";")
-      .map((s) => s.trim().split("="));
+    const cookies = (req.headers.cookie || "").split(";").map((s) => {
+      const trimmed = s.trim(),
+        eq = trimmed.indexOf("=");
+      return eq < 0
+        ? [trimmed, ""]
+        : [trimmed.slice(0, eq), trimmed.slice(eq + 1)];
+    });
     const value = cookies.find(([name]) => name === this.cookieName)?.[1];
     return /^[a-f0-9]{64}$/.test(value || "") ? value : undefined;
   }
   cookie(res: AuthResponse, token: string, ttl = SESSION_TTL) {
-    const cookie = `${this.cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ttl / 1000)}${this.origin.startsWith("https:") ? "; Secure" : ""}`;
+    const secure = this.origin.startsWith("https:") ? "; Secure" : "";
+    const cookie = `${this.cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ttl / 1000)}${secure}`;
     const prior = res.getHeader("set-cookie");
-    res.setHeader("set-cookie", [
-      ...(prior ? (Array.isArray(prior) ? prior : [String(prior)]) : []),
-      cookie,
-    ]);
+    const existing = Array.isArray(prior)
+      ? prior
+      : prior
+        ? [String(prior)]
+        : [];
+    res.setHeader("set-cookie", [...existing, cookie]);
   }
   browser(req: AuthRequest, res: AuthResponse) {
-    let token = this.token(req),
-      session = token && this.store.get("browser", hash(token));
+    let token = this.token(req);
+    let session = token ? this.store.get("browser", hash(token)) : undefined;
     if (!token || !session) {
       token = random();
       session = {};
@@ -70,14 +90,11 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
     const token = this.token(req);
     if (!token) return undefined;
     const session = this.store.get("browser", hash(token));
-    if (
-      !session?.did ||
-      typeof session.loginAt !== "number" ||
-      !session.epoch ||
-      session.epoch !== this.store.get("epoch", session.did)?.value ||
-      !this.store.get("at-session", session.did)
-    )
+    if (!session?.did || typeof session.loginAt !== "number" || !session.epoch)
       return undefined;
+    const currentEpoch = this.store.get("epoch", session.did)?.value;
+    if (session.epoch !== currentEpoch) return undefined;
+    if (!this.store.get("at-session", session.did)) return undefined;
     return {
       ...session,
       did: session.did,
@@ -88,10 +105,10 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
   }
   requireUser(req: AuthRequest, { fresh = false } = {}) {
     const user = this.current(req);
-    if (!user) throw fail("Logg inn med AT Protocol først.", 401);
+    if (!user) throw fail("Sign in with AT Protocol first.", 401);
     if (fresh && Date.now() - user.loginAt > FRESH)
       throw fail(
-        "Logg inn med AT Protocol på nytt før du endrer kontokoblinger.",
+        "Sign in with AT Protocol again before changing account links.",
         401,
       );
     return user;
@@ -112,7 +129,7 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
         ? this.store.listLinks(user.did).map((l) => ({
             provider: l.provider,
             linkedAt: l.linkedAt,
-            displayName: l.displayName || `Konto …${l.subject.slice(-6)}`,
+            displayName: l.displayName || `Account …${l.subject.slice(-6)}`,
           }))
         : [],
       pending:
@@ -121,7 +138,7 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
               provider: pending.provider,
               displayName:
                 pending.identity.displayName ||
-                `Konto …${pending.identity.subject.slice(-6)}`,
+                `Account …${pending.identity.subject.slice(-6)}`,
               issuer: pending.identity.issuer,
             }
           : null,
@@ -136,7 +153,7 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
       identifier.length > 2048 ||
       !identifier.trim()
     )
-      throw fail("Skriv inn handle, DID eller adressen til kontoleverandøren.");
+      throw fail("Enter a handle, DID, or account provider URL.");
     const browser = this.browser(req, res),
       id = random();
     this.store.set(
@@ -146,14 +163,11 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
       FLOW_TTL,
     );
     try {
-      return {
-        url: String(
-          await this.atproto.client.authorize(identifier.trim(), {
-            state: id,
-            prompt: "login",
-          }),
-        ),
-      };
+      const url = await this.atproto.client.authorize(identifier.trim(), {
+        state: id,
+        prompt: "login",
+      });
+      return { url: String(url) };
     } catch (e) {
       this.store.del("flow", id);
       throw e;
@@ -161,29 +175,29 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
   }
   async finishAtproto(req: AuthRequest, res: AuthResponse, url: URL) {
     this.checkParams(url);
+    const token = this.token(req);
+    const binding = token ? hash(token) : undefined;
     const sdkState = this.store.get("at-state", url.searchParams.get("state"));
-    const token = this.token(req),
-      binding = token && hash(token);
-    const flow =
-      sdkState?.appState &&
-      this.store.take(
-        "flow",
-        sdkState.appState,
-        (f) =>
-          f.browser === binding &&
-          f.purpose === "login" &&
-          !!this.store.get("browser", binding),
-      );
+    const flow = sdkState?.appState
+      ? this.store.take(
+          "flow",
+          sdkState.appState,
+          (f) =>
+            f.browser === binding &&
+            f.purpose === "login" &&
+            !!this.store.get("browser", binding),
+        )
+      : undefined;
     if (!flow || !binding)
-      throw fail("Innloggingen er utløpt eller startet i en annen nettleser.");
+      throw fail("Sign-in expired or was started in a different browser.");
     const { session } = await this.atproto.client.callback(url.searchParams);
     if (!this.store.get("browser", binding)) {
       await session.signOut();
-      throw fail("Innloggingen ble avbrutt.");
+      throw fail("Sign-in was cancelled.");
     }
     if (flow.expectedDid && flow.expectedDid !== session.did) {
       await session.signOut();
-      throw fail("Logg ut før du bytter AT Protocol-konto.");
+      throw fail("Sign out before switching AT Protocol account.");
     }
     return this.acceptAtproto(req, res, session, binding);
   }
@@ -212,10 +226,10 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
   async startLink(req: AuthRequest, providerId: string) {
     const user = this.requireUser(req, { fresh: true }),
       provider = this.providers.get(providerId);
-    if (!provider) throw fail("Denne leverandøren er ikke konfigurert.", 404);
+    if (!provider) throw fail("Provider is not configured.", 404);
     if (this.store.listLinks(user.did).some((l) => l.provider === providerId))
       throw fail(
-        "Fjern den eksisterende koblingen før du kobler en annen konto.",
+        "Remove the existing link before connecting another account.",
         409,
       );
     const state = random(),
@@ -241,7 +255,7 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
     this.checkParams(url);
     const user = this.requireUser(req, { fresh: true }),
       provider = this.providers.get(providerId);
-    if (!provider) throw fail("Ukjent leverandør.");
+    if (!provider) throw fail("Unknown provider.");
     const flow = this.store.take(
       "flow",
       url.searchParams.get("state"),
@@ -252,7 +266,7 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
         f.provider === providerId,
     );
     if (!flow || !flow.state || !flow.verifier || !flow.nonce)
-      throw fail("Kontokoblingen er utløpt eller tilhører en annen økt.");
+      throw fail("Account link expired or belongs to a different session.");
     const identity = await provider.callback(url, {
       state: flow.state,
       verifier: flow.verifier,
@@ -260,7 +274,7 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
     });
     // Logout/account change during network requests must invalidate the result.
     if (this.requireUser(req, { fresh: true }).key !== user.key)
-      throw fail("Innloggingen ble endret.");
+      throw fail("Sign-in changed.");
     this.store.set(
       "pending",
       user.key,
@@ -272,7 +286,7 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
     const user = this.requireUser(req, { fresh: true });
     const pending = this.store.get("pending", user.key);
     if (!pending || pending.did !== user.did)
-      throw fail("Ingen ventende kontokobling.");
+      throw fail("No pending account link.");
     this.store.link(user.did, pending.provider, pending.identity);
     this.store.del("pending", user.key);
     return { ok: true };
@@ -314,8 +328,8 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
   checkParams(url: URL) {
     for (const name of new Set(url.searchParams.keys()))
       if (url.searchParams.getAll(name).length !== 1)
-        throw fail("Duplisert OAuth-parameter.");
+        throw fail("Duplicate OAuth parameter.");
     const state = url.searchParams.get("state");
-    if (!state || state.length > 512) throw fail("Ugyldig OAuth-state.");
+    if (!state || state.length > 512) throw fail("Invalid OAuth state.");
   }
 }

@@ -1,3 +1,9 @@
+/**
+ * [TYPES + ONE VALIDATOR — low-risk]
+ * Provisioner contract for creating AT accounts, plus the accountInput() guard
+ * that validates signup payloads at the HTTP boundary. No persistence or
+ * network code.
+ */
 export interface AccountInput {
   handle: string;
   password?: string;
