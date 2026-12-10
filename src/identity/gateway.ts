@@ -1,3 +1,10 @@
+/**
+ * [CRITICAL] IdentityGateway extends AuthService with the OIDC-first
+ * onboarding flow: organisation OIDC login first (Vipps / BankID / Idrettens
+ * ID), then AT OAuth to restore or provision an AT account, then permanent
+ * link. Most-branching file in the library — multiple TOCTOU checkpoints
+ * after each await. Bug here = wrong AT account linked to wrong identity.
+ */
 import { isAtprotoDid } from "@atproto/did";
 import { accountInput } from "./types.ts";
 import type {

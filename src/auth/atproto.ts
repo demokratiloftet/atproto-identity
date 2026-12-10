@@ -1,3 +1,8 @@
+/**
+ * [WIRING] Thin composition of @atproto/oauth-client-node with our encrypted
+ * store, SSRF-safe fetch, and client metadata. No auth logic of its own —
+ * just pass-through config. Check argument mapping only.
+ */
 import {
   AtprotoHandleResolverNode,
   NodeOAuthClient,

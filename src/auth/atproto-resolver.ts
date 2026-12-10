@@ -1,3 +1,9 @@
+/**
+ * [DEV-ONLY — skip in review]
+ * createPdsHandleResolver — alternative handle resolver that routes lookups
+ * through a single PDS instead of DNS/well-known. Intended for isolated
+ * sandboxes (e.g. alice.test). Not used by default in production.
+ */
 import {
   isResolvedHandle,
   type HandleResolver,

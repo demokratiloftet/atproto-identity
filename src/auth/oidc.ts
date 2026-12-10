@@ -1,3 +1,9 @@
+/**
+ * [IMPORTANT] OidcProvider — generic OIDC adapter over openid-client. One
+ * instance per external identity provider (Vipps, BankID, Idrettens ID, ...).
+ * Most of the cryptography is delegated to openid-client; our code owns the
+ * issuer check, ACR enforcement, and claim shaping. Verify config correctness.
+ */
 import type {
   ProviderDefinition,
   Fetch,

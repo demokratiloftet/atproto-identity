@@ -1,3 +1,9 @@
+/**
+ * [CRITICAL] AuthService — the main orchestrator for AT Protocol sign-in.
+ * Owns the session cookie, browser-session binding, AT OAuth start/finish,
+ * session rotation, and the "link another identity" flow. Bug here =
+ * session hijack or wrong-user binding.
+ */
 import { type AuthStore, hash, random } from "./store.ts";
 import type {
   AuthRequest,

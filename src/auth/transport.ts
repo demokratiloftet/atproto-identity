@@ -1,3 +1,10 @@
+/**
+ * [DEV-ONLY — skip in review]
+ * restrictedFetch — origin-rewriting HTTP proxy used by the local sandbox so
+ * the OAuth client can see http://pds.test while actually reaching 127.0.0.1
+ * (preserving Host so JWT audience / DPoP htu match). Not used in production —
+ * production uses publicFetch (SSRF-safe, HTTPS-only).
+ */
 import type { Fetch } from "./types.ts";
 import http from "node:http";
 

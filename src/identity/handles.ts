@@ -1,3 +1,10 @@
+/**
+ * [IMPORTANT] HandleProvisioner — namespace policy around app-supplied account
+ * creation. Decides whether a requested handle (e.g. alice.example.no) is
+ * allowed in one of this app's namespaces, enforces reserved names and the
+ * .test TLD gate. Structural validation delegated to @atproto/syntax; policy
+ * lives here. Bug = user gets an invalid or unintended handle.
+ */
 import type {
   AccountInput,
   Namespace,

@@ -1,3 +1,9 @@
+/**
+ * [CRITICAL] AuthStore — encrypted SQLite persistence. Every secret the
+ * library remembers between requests (sessions, OAuth tokens, identity links,
+ * audit log) lives here, AES-256-GCM encrypted with per-row AAD binding.
+ * Bug here = data compromise or wrong identity binding.
+ */
 import type { StoredRecords, VerifiedIdentity } from "./types.ts";
 import { DatabaseSync } from "node:sqlite";
 import {
