@@ -1,17 +1,14 @@
 import type { TestContext } from "node:test";
-import type {
-  IdentityProvider,
-  AtprotoProvider,
-} from "../packages/auth/types.ts";
+import type { IdentityProvider, AtprotoProvider } from "../src/auth/types.ts";
 import { TestResponse, required, sqlString, testSession } from "./helpers.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AuthStore, random, hash } from "../packages/auth/store.ts";
-import { AuthService } from "../packages/auth/service.ts";
-import { restrictedFetch } from "../packages/auth/transport.ts";
+import { AuthStore, random, hash } from "../src/auth/store.ts";
+import { AuthService } from "../src/auth/service.ts";
+import { restrictedFetch } from "../src/auth/transport.ts";
 const origin = "http://127.0.0.1:3000",
   did = "did:plc:alice";
 function setup(t: TestContext) {
@@ -51,7 +48,7 @@ function setup(t: TestContext) {
   });
   const token = random(),
     key = hash(token),
-    req = { headers: { cookie: `loftet-auth=${token}` } },
+    req = { headers: { cookie: `auth=${token}` } },
     res = new TestResponse();
   const session = { did, loginAt: Date.now(), epoch: "v1" };
   store.set("browser", key, session);

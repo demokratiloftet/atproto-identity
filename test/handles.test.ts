@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HandleProvisioner, IdentityGateway } from "@atproto-identity/identity";
+import { HandleProvisioner, IdentityGateway } from "../src/index.ts";
 
 const adapter = {
   validate() {},

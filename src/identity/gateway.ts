@@ -3,10 +3,11 @@ import { accountInput } from "./types.ts";
 import type {
   AuthRequest,
   AuthResponse,
-  AuthServiceOptions,
   AtprotoProvider,
   StoredFlow,
-} from "@atproto-identity/auth";
+} from "../auth/types.ts";
+import { AuthService, type AuthServiceOptions } from "../auth/service.ts";
+import { hash, random } from "../auth/store.ts";
 import type { Provisioner } from "./types.ts";
 export interface IdentityGatewayOptions<
   A extends AtprotoProvider = AtprotoProvider,
@@ -14,7 +15,6 @@ export interface IdentityGatewayOptions<
   provisioner?: Provisioner;
   entryProviders?: string[];
 }
-import { AuthService, hash, random } from "@atproto-identity/auth";
 const TTL = 10 * 60000;
 const fail = (message: string, status = 400) =>
   Object.assign(new Error(message), { status });
@@ -38,15 +38,17 @@ export class IdentityGateway<
   }
   requireOnboarding(req: AuthRequest) {
     const value = this.onboarding(req);
-    if (!value) throw fail("Logg inn med organisasjonen på nytt.", 401);
+    if (!value) throw fail("Sign in with the organisation again.", 401);
     return value;
+  }
+  // Pending or completed account-creation record for this organisation identity.
+  signupFor(identity: { issuer: string; subject: string }) {
+    return this.store.get("identity-signup", this.store.identityKey(identity));
   }
   state(req: AuthRequest) {
     const state = super.state(req),
       entry = this.onboarding(req);
-    const signup =
-      entry &&
-      this.store.get("identity-signup", this.store.identityKey(entry.identity));
+    const signup = entry && this.signupFor(entry.identity);
     return {
       ...state,
       entryProviders: state.providers.filter((p) =>
@@ -55,7 +57,8 @@ export class IdentityGateway<
       onboarding: entry
         ? {
             provider: entry.provider,
-            displayName: entry.identity.displayName || "Din organisasjonskonto",
+            displayName:
+              entry.identity.displayName || "Your organisation account",
             candidateDid: entry.candidateDid,
             expectedHandle: signup?.handle,
             expectedDid: entry.expectedDid || signup?.did,
@@ -79,10 +82,10 @@ export class IdentityGateway<
   }
   async startIdentity(req: AuthRequest, res: AuthResponse, providerId: string) {
     if (this.current(req))
-      throw fail("Logg ut før du starter en ny innlogging.");
+      throw fail("Sign out before starting a new sign-in.");
     const provider = this.providers.get(providerId);
     if (!provider || !this.entryProviders.has(providerId))
-      throw fail("Innlogging er ikke konfigurert for denne leverandøren.");
+      throw fail("Sign-in is not configured for this provider.");
     // New cookie also invalidates older pending login attempts in this browser.
     const prior = this.token(req);
     if (prior) this.store.del("browser", hash(prior));
@@ -101,7 +104,7 @@ export class IdentityGateway<
     try {
       const request = await provider.start(state);
       if (!this.store.get("browser", binding))
-        throw fail("Innloggingen ble avbrutt.");
+        throw fail("Sign-in was cancelled.");
       this.store.set(
         "flow",
         state,
@@ -131,7 +134,7 @@ export class IdentityGateway<
       binding = token && hash(token),
       provider = this.providers.get(providerId);
     if (!provider || !this.entryProviders.has(providerId))
-      throw fail("Ukjent innloggingsleverandør.");
+      throw fail("Unknown sign-in provider.");
     const flow = this.store.take(
       "flow",
       url.searchParams.get("state"),
@@ -141,16 +144,16 @@ export class IdentityGateway<
         !!this.store.get("browser", binding),
     );
     if (!flow || !binding || !flow.state || !flow.verifier || !flow.nonce)
-      throw fail("Innloggingen er utløpt eller tilhører en annen nettleser.");
+      throw fail("Sign-in expired or belongs to a different browser.");
     const identity = await provider.callback(url, {
       state: flow.state,
       verifier: flow.verifier,
       nonce: flow.nonce,
     });
     if (!this.store.get("browser", binding))
-      throw fail("Innloggingen ble avbrutt.");
+      throw fail("Sign-in was cancelled.");
     if (identity.issuer !== provider.definition.issuer || !identity.subject)
-      throw fail("Ugyldig identitet.");
+      throw fail("Invalid identity.");
     const linked = this.store.loginIdentity(identity);
     if (linked) {
       try {
@@ -160,14 +163,14 @@ export class IdentityGateway<
           !this.store.get("browser", binding) ||
           this.store.loginIdentity(identity)?.did !== linked.did
         )
-          throw fail("Innloggingen ble endret.");
+          throw fail("Sign-in changed.");
         return super.acceptAtproto(req, res, session, binding);
       } catch {
         /* Expired/revoked AT authorization requires a fresh OAuth flow. */
       }
     }
     if (!this.store.get("browser", binding))
-      throw fail("Innloggingen ble avbrutt.");
+      throw fail("Sign-in was cancelled.");
     const next = random();
     this.store.del("browser", binding);
     this.store.set(
@@ -190,12 +193,9 @@ export class IdentityGateway<
   loginContext(req: AuthRequest) {
     const entry = this.onboarding(req);
     if (!entry) return super.loginContext(req);
-    const signup = this.store.get(
-      "identity-signup",
-      this.store.identityKey(entry.identity),
-    );
+    const signup = this.signupFor(entry.identity);
     if (signup && signup.status !== "created")
-      throw fail("Kontoopprettelsen må kontrolleres av administrator.", 409);
+      throw fail("Account creation must be reviewed by an administrator.", 409);
     return { expectedDid: entry.expectedDid || signup?.did };
   }
   async startAtproto(req: AuthRequest, res: AuthResponse, handle: unknown) {
@@ -212,15 +212,12 @@ export class IdentityGateway<
       entry = original?.onboarding;
     if (!entry) return super.acceptAtproto(req, res, session, binding);
     if (entry.expires <= Date.now())
-      throw fail("Organisasjonsinnloggingen er utløpt.");
+      throw fail("Organisation sign-in expired.");
     const linked = this.store.loginIdentity(entry.identity),
-      signup = this.store.get(
-        "identity-signup",
-        this.store.identityKey(entry.identity),
-      );
+      signup = this.signupFor(entry.identity);
     const expected = linked?.did || entry.expectedDid || signup?.did;
     if (expected && expected !== session.did)
-      throw fail("Denne identiteten er knyttet til en annen AT-konto.", 409);
+      throw fail("This identity is linked to a different AT account.", 409);
     const next = random();
     this.store.del("browser", binding);
     this.store.set(
@@ -236,40 +233,40 @@ export class IdentityGateway<
     const entry = this.requireOnboarding(req),
       did = entry.candidateDid;
     if (!did || !this.store.get("at-session", did))
-      throw fail("Bekreft AT-kontoen først.");
+      throw fail("Confirm the AT account first.");
     try {
       this.store.link(did, entry.provider, entry.identity, { login: true });
     } catch {
       throw fail(
-        "Kontoen eller identiteten er allerede koblet. Ingen kontoer ble slått sammen.",
+        "Account or identity is already linked. No accounts were merged.",
         409,
       );
     }
     const token = this.token(req);
-    if (!token) throw fail("Innloggingen ble avbrutt.");
+    if (!token) throw fail("Sign-in was cancelled.");
     return { did: super.acceptAtproto(req, res, { did }, hash(token)) };
   }
   async createIdentityAccount(req: AuthRequest, rawInput: unknown) {
     const input = accountInput(rawInput);
     const entry = this.requireOnboarding(req);
-    if (!this.provisioner) throw fail("Kontoopprettelse er ikke aktivert.");
+    if (!this.provisioner) throw fail("Account creation is not enabled.");
     if (
       entry.expectedDid ||
       entry.candidateDid ||
       this.store.loginIdentity(entry.identity)
     )
-      throw fail("Bruk den tilknyttede kontoen.");
+      throw fail("Use the linked account.");
     const key = this.store.identityKey(entry.identity);
     if (this.store.get("identity-signup", key))
       throw fail(
-        "Kontoopprettelse er allerede startet. Fortsett med kontoen eller kontakt administrator.",
+        "Account creation is already in progress. Continue with the account or contact an administrator.",
         409,
       );
     const context = { provider: entry.provider };
     this.provisioner.validate(input, context);
     const handle = input.handle.toLowerCase();
     if (this.store.get("identity-handle", handle))
-      throw fail("Brukernavnet er allerede reservert. Velg et annet.", 409);
+      throw fail("Handle is already reserved. Choose another.", 409);
     const normalizedInput = { ...input, handle };
     // No await between checking and reserving: this store supports one process.
     this.store.set("identity-handle", handle, { identityKey: key });
@@ -307,7 +304,7 @@ export class IdentityGateway<
         handle: input.handle,
       });
       throw fail(
-        "Resultatet er usikkert. Kontakt administrator før nytt forsøk.",
+        "Result is uncertain. Contact an administrator before retrying.",
         409,
       );
     }

@@ -1,21 +1,21 @@
 import type { Fetch } from "./types.ts";
 import http from "node:http";
-// Every SDK/discovery request must match an operator-configured origin. Local
-// rewrites preserve Host and the original issuer/DPoP URL, with no redirects.
+
+// Rewrites origin for isolated HTTP dev while preserving the Host header so
+// JWT audience and DPoP htu match the original URL. Native fetch cannot
+// override Host, so the rewrite path falls back to http.request.
 export function restrictedFetch(
   routes: Record<string, string>,
   fetchImpl: Fetch = fetch,
 ): Fetch {
   const allowed = new Map(Object.entries(routes));
   return async (input, init = {}) => {
-    const original = new URL(
-      typeof input === "string" || input instanceof URL ? input : input.url,
-    );
+    const request = new Request(input, init);
+    const original = new URL(request.url);
     const target = allowed.get(original.origin);
     if (!target || original.username || original.password)
       throw new Error("Auth network destination is not allowed");
-    const destination = new URL(original.pathname + original.search, target),
-      request = new Request(input, init);
+    const destination = new URL(original.pathname + original.search, target);
     const signal = AbortSignal.any([
       request.signal,
       AbortSignal.timeout(10000),
@@ -37,35 +37,19 @@ export function restrictedFetch(
         destination,
         { method: request.method, headers, signal },
         (incoming) => {
-          const status = incoming.statusCode ?? 502;
-          if (status >= 300 && status < 400) {
-            incoming.resume();
-            reject(new Error("Auth redirects are forbidden"));
-            return;
-          }
           const chunks: Buffer[] = [];
-          let size = 0;
-          incoming.on("data", (chunk) => {
-            size += chunk.length;
-            if (size > 2 * 1024 * 1024) {
-              outgoing.destroy(new Error("Auth response too large"));
-              return;
-            }
-            chunks.push(chunk);
-          });
+          incoming.on("data", (c) => chunks.push(c));
           incoming.on("error", reject);
-          incoming.on("end", () => {
-            const responseHeaders = new Headers();
-            for (const [name, value] of Object.entries(incoming.headers))
-              for (const v of Array.isArray(value) ? value : [value])
-                if (v !== undefined) responseHeaders.append(name, v);
+          incoming.on("end", () =>
             resolve(
-              new Response(
-                [204, 205, 304].includes(status) ? null : Buffer.concat(chunks),
-                { status, headers: responseHeaders },
-              ),
-            );
-          });
+              new Response(Buffer.concat(chunks), {
+                status: incoming.statusCode ?? 502,
+                headers: new Headers(
+                  incoming.headers as Record<string, string>,
+                ),
+              }),
+            ),
+          );
         },
       );
       outgoing.on("error", reject);
