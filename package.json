@@ -38,6 +38,10 @@
       "types": "./dist/auth/transport.d.ts",
       "import": "./dist/auth/transport.js"
     },
+    "./server": {
+      "types": "./dist/auth/server.d.ts",
+      "import": "./dist/auth/server.js"
+    },
     "./gateway": {
       "types": "./dist/identity/gateway.d.ts",
       "import": "./dist/identity/gateway.js"

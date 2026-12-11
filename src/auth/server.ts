@@ -1,0 +1,108 @@
+/**
+ * [IMPORTANT] handleAuthRequest — Node http(s) request handler for the standard
+ * /auth/* endpoints. Returns true when the request matched an auth route and
+ * was handled (including errors); false when the caller should continue its
+ * own routing. Consumers wire this in once instead of hand-rolling body
+ * parsing, route dispatch, and error mapping.
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { AuthService } from "./service.ts";
+
+const JSON_BODY_LIMIT = 64 * 1024;
+
+export interface AuthRoutes {
+  service: AuthService;
+  atproto: { metadata: object };
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > JSON_BODY_LIMIT)
+      throw Object.assign(new Error("Payload too large"), { status: 413 });
+    chunks.push(chunk as Buffer);
+  }
+  if (!size) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw Object.assign(new Error("Invalid JSON"), { status: 400 });
+  }
+}
+
+function writeJson(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(JSON.stringify(body));
+}
+
+function writeError(res: ServerResponse, e: unknown) {
+  const status =
+    e && typeof e === "object" && "status" in e && typeof e.status === "number"
+      ? e.status
+      : 500;
+  writeJson(res, status, {
+    error: e instanceof Error && e.message ? e.message : "Request failed",
+  });
+}
+
+interface HandlerArgs {
+  ctx: AuthRoutes;
+  req: IncomingMessage;
+  res: ServerResponse;
+  url: URL;
+  redirectTo: string;
+}
+
+type Handler = (args: HandlerArgs) => Promise<void> | void;
+
+const routes: Record<string, Handler> = {
+  "GET /auth/client-metadata.json": ({ ctx, res }) =>
+    writeJson(res, 200, ctx.atproto.metadata),
+
+  "GET /auth/state": ({ ctx, req, res }) =>
+    writeJson(res, 200, ctx.service.state(req)),
+
+  "POST /auth/atproto/start": async ({ ctx, req, res }) => {
+    const body = (await readJsonBody(req)) as { identifier?: unknown };
+    const result = await ctx.service.startAtproto(req, res, body?.identifier);
+    writeJson(res, 200, result);
+  },
+
+  "GET /auth/atproto/callback": async ({ ctx, req, res, url, redirectTo }) => {
+    await ctx.service.finishAtproto(req, res, url);
+    res.writeHead(302, { Location: redirectTo });
+    res.end();
+  },
+
+  "POST /auth/logout": async ({ ctx, req, res }) => {
+    await ctx.service.logout(req, res);
+    writeJson(res, 200, { ok: true });
+  },
+};
+
+export async function handleAuthRequest(
+  ctx: AuthRoutes,
+  req: IncomingMessage,
+  res: ServerResponse,
+  { redirectTo = "/" }: { redirectTo?: string } = {},
+): Promise<boolean> {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  if (!url.pathname.startsWith("/auth/")) return false;
+  const handler = routes[`${req.method ?? "GET"} ${url.pathname}`];
+  if (!handler) {
+    res.setHeader("Allow", "GET, POST");
+    writeJson(res, 405, { error: "Method not allowed" });
+    return true;
+  }
+  try {
+    await handler({ ctx, req, res, url, redirectTo });
+  } catch (e) {
+    writeError(res, e);
+  }
+  return true;
+}
