@@ -15,8 +15,8 @@ importers:
         specifier: 0.4.6
         version: 0.4.6
       '@atproto/did':
-        specifier: 0.5.6
-        version: 0.5.6
+        specifier: 0.5.7
+        version: 0.5.7
       '@atproto/oauth-client-node':
         specifier: 0.5.22
         version: 0.5.22
@@ -88,10 +88,6 @@ packages:
 
   '@atproto/common-web@0.5.21':
     resolution: {integrity: sha512-UGzcv/xPvvCF2skE+Hg4He9hr2cC3nhpVoZBP3EJmprg0yfd9caIkxmNiVsKnACYPwggF8ycROlaBO8UCQuGUQ==}
-    engines: {node: '>=22'}
-
-  '@atproto/did@0.5.6':
-    resolution: {integrity: sha512-8bLfOnaoWBmg9S8naqzk5mG8zYAXfSKT4odB5OHcCAd1o7p6RFb0Rk9WGobEgboKtxP2CIeul6mzI5PUT4v6Gg==}
     engines: {node: '>=22'}
 
   '@atproto/did@0.5.7':
@@ -404,10 +400,6 @@ snapshots:
       '@atproto/lex-data': 0.1.11
       '@atproto/lex-json': 0.1.11
       '@atproto/syntax': 0.8.0
-      zod: 4.6.6
-
-  '@atproto/did@0.5.6':
-    dependencies:
       zod: 4.6.6
 
   '@atproto/did@0.5.7':
