@@ -13,6 +13,8 @@ export type {
   AtprotoMetadataOptions,
 } from "./auth/atproto.ts";
 export type { AuthServiceOptions } from "./auth/service.ts";
+export { handleAuthRequest } from "./auth/server.ts";
+export type { AuthRoutes } from "./auth/server.ts";
 export type * from "./auth/types.ts";
 
 export { IdentityGateway } from "./identity/gateway.ts";
