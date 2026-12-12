@@ -11,6 +11,7 @@ import type {
   AtprotoProvider,
   IdentityProvider,
   AuthenticatedSession,
+  StoredFlow,
 } from "./types.ts";
 
 const FLOW_TTL = 10 * 60000;
@@ -222,6 +223,79 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
     this.store.audit(session.did, null, "login");
     this.cookie(res, next);
     return session.did;
+  }
+  // OIDC sign-in for an identity already linked to an AT account. Does not
+  // provision or onboard new accounts — use IdentityGateway for that. Returns
+  // 404 from finishIdentity if the verified OIDC subject is not linked.
+  async startIdentity(req: AuthRequest, res: AuthResponse, providerId: string) {
+    if (this.current(req))
+      throw fail("Sign out before starting a new sign-in.");
+    const provider = this.providers.get(providerId);
+    if (!provider) throw fail("Provider is not configured.", 404);
+    const browser = this.browser(req, res),
+      state = random();
+    const base: StoredFlow = {
+      browser: browser.key,
+      purpose: "identity-login",
+      provider: providerId,
+      state,
+    };
+    this.store.set("flow", state, base, FLOW_TTL);
+    try {
+      const request = await provider.start(state);
+      this.store.set(
+        "flow",
+        state,
+        { ...base, verifier: request.verifier, nonce: request.nonce },
+        FLOW_TTL,
+      );
+      return { url: request.url };
+    } catch (e) {
+      this.store.del("flow", state);
+      throw e;
+    }
+  }
+  async finishIdentity(
+    req: AuthRequest,
+    res: AuthResponse,
+    providerId: string,
+    url: URL,
+  ) {
+    this.checkParams(url);
+    const token = this.token(req),
+      binding = token ? hash(token) : undefined;
+    const provider = this.providers.get(providerId);
+    if (!provider) throw fail("Unknown provider.");
+    const flow = this.store.take(
+      "flow",
+      url.searchParams.get("state"),
+      (f) =>
+        f.purpose === "identity-login" &&
+        f.browser === binding &&
+        f.provider === providerId &&
+        !!this.store.get("browser", binding),
+    );
+    if (!flow || !binding || !flow.state || !flow.verifier || !flow.nonce)
+      throw fail("Sign-in expired or belongs to a different browser.");
+    const identity = await provider.callback(url, {
+      state: flow.state,
+      verifier: flow.verifier,
+      nonce: flow.nonce,
+    });
+    if (!this.store.get("browser", binding))
+      throw fail("Sign-in was cancelled.");
+    if (identity.issuer !== provider.definition.issuer || !identity.subject)
+      throw fail("Invalid identity.");
+    const linked = this.store.loginIdentity(identity);
+    if (!linked) throw fail("No account linked to this identity.", 404);
+    const session = await this.atproto.client.restore(linked.did);
+    if (
+      session.did !== linked.did ||
+      !this.store.get("browser", binding) ||
+      this.store.loginIdentity(identity)?.did !== linked.did
+    )
+      throw fail("Sign-in changed.");
+    return this.acceptAtproto(req, res, session, binding);
   }
   async startLink(req: AuthRequest, providerId: string) {
     const user = this.requireUser(req, { fresh: true }),

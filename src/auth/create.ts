@@ -7,6 +7,7 @@ import { AuthStore } from "./store.ts";
 import { AuthService } from "./service.ts";
 import { createAtprotoProvider } from "./atproto.ts";
 import { createPdsHandleResolver } from "./atproto-resolver.ts";
+import { OidcProvider } from "./oidc.ts";
 import { restrictedFetch } from "./transport.ts";
 
 export interface CreateAuthOptions {
@@ -27,6 +28,12 @@ export interface CreateAuthOptions {
    */
   pdsUrl?: string;
   plcUrl?: string;
+  /**
+   * OIDC providers (Idrettens ID, Vipps, BankID, ...). Served via dynamic
+   * /auth/oidc/:providerId/{start,callback} routes in handleAuthRequest, and
+   * surfaced in /auth/state's `providers` array.
+   */
+  oidcProviders?: OidcProvider[];
 }
 
 export interface AuthContext {
@@ -72,6 +79,7 @@ export function createAuth(options: CreateAuthOptions): AuthContext {
     atproto,
     origin: options.origin,
     cookieName: options.cookieName,
+    providers: options.oidcProviders,
   });
 
   return { store, atproto, service };
