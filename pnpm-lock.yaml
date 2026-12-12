@@ -31,8 +31,8 @@ importers:
         specifier: 24.19.1
         version: 24.19.1
       jose:
-        specifier: 6.2.18
-        version: 6.2.18
+        specifier: 6.2.19
+        version: 6.2.19
       prettier:
         specifier: 3.10.1
         version: 3.10.1
@@ -274,8 +274,8 @@ packages:
   jose@5.10.0:
     resolution: {integrity: sha512-s+3Al/p9g32Iq+oqXxkW//7jk2Vig6FF1CFqzVXoTUXt2qz89YWbL+OwS17NFYEvxC35n0FKeGO2LGYSxeM2Gg==}
 
-  jose@6.2.18:
-    resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
+  jose@6.2.19:
+    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
 
   lru-cache@10.4.3:
     resolution: {integrity: sha512-JNAzZcXrCt42VGLuYz0zfAzDfAvJWW6AfYlDBQyDV5DClI2m5sAmK+OIO7s59XfsRsWHp02jAJrRadPRGTt6SQ==}
@@ -551,7 +551,7 @@ snapshots:
 
   jose@5.10.0: {}
 
-  jose@6.2.18: {}
+  jose@6.2.19: {}
 
   lru-cache@10.4.3: {}
 
@@ -561,7 +561,7 @@ snapshots:
 
   openid-client@6.9.1:
     dependencies:
-      jose: 6.2.18
+      jose: 6.2.19
       oauth4webapi: 3.8.9
 
   prettier@3.10.1: {}

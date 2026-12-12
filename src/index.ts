@@ -15,6 +15,8 @@ export type {
 export type { AuthServiceOptions } from "./auth/service.ts";
 export { handleAuthRequest } from "./auth/server.ts";
 export type { AuthRoutes } from "./auth/server.ts";
+export { createAuth } from "./auth/create.ts";
+export type { CreateAuthOptions, AuthContext } from "./auth/create.ts";
 export type * from "./auth/types.ts";
 
 export { IdentityGateway } from "./identity/gateway.ts";
