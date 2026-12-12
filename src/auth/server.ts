@@ -85,6 +85,11 @@ const routes: Record<string, Handler> = {
   },
 };
 
+// Dynamic OIDC routes, one pair per configured IdentityProvider:
+//   POST /auth/oidc/:providerId/start
+//   GET  /auth/oidc/:providerId/callback
+const OIDC_PATH = /^\/auth\/oidc\/([a-z][a-z0-9-]{0,40})\/(start|callback)$/;
+
 export async function handleAuthRequest(
   ctx: AuthRoutes,
   req: IncomingMessage,
@@ -93,6 +98,32 @@ export async function handleAuthRequest(
 ): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith("/auth/")) return false;
+
+  const oidc = OIDC_PATH.exec(url.pathname);
+  if (oidc) {
+    const [, providerId, action] = oidc;
+    const method = req.method ?? "GET";
+    const expected = action === "start" ? "POST" : "GET";
+    if (method !== expected) {
+      res.setHeader("Allow", expected);
+      writeJson(res, 405, { error: "Method not allowed" });
+      return true;
+    }
+    try {
+      if (action === "start") {
+        const result = await ctx.service.startIdentity(req, res, providerId);
+        writeJson(res, 200, result);
+      } else {
+        await ctx.service.finishIdentity(req, res, providerId, url);
+        res.writeHead(302, { Location: redirectTo });
+        res.end();
+      }
+    } catch (e) {
+      writeError(res, e);
+    }
+    return true;
+  }
+
   const handler = routes[`${req.method ?? "GET"} ${url.pathname}`];
   if (!handler) {
     res.setHeader("Allow", "GET, POST");
