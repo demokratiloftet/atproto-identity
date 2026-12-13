@@ -7,6 +7,7 @@ import {
   AuthService,
   IdentityGateway,
   createAuth,
+  type OidcProviderConfig,
   type Provisioner,
 } from "../src/index.ts";
 
@@ -22,7 +23,16 @@ const fakeProvisioner: Provisioner = {
   create: async ({ handle }) => ({ did: "did:plc:fixture", handle }),
 };
 
-test("createAuth returns AuthService when no provisioner is supplied", (t) => {
+const oidcConfig: OidcProviderConfig = {
+  id: "demo",
+  label: "Demo",
+  issuer: "https://issuer.example",
+  clientId: "demo-client",
+  clientAuth: "none",
+  scopes: "openid profile email",
+};
+
+test("createAuth returns AuthService when no OIDC providers are configured", (t) => {
   const { service } = createAuth({
     origin: "http://127.0.0.1:3000",
     storePath: withTempStore(t),
@@ -31,23 +41,32 @@ test("createAuth returns AuthService when no provisioner is supplied", (t) => {
   assert.equal(service instanceof IdentityGateway, false);
 });
 
-test("createAuth returns IdentityGateway when provisioner is supplied", (t) => {
+test("createAuth returns IdentityGateway when OIDC providers are configured", (t) => {
   const { service } = createAuth({
     origin: "http://127.0.0.1:3000",
     storePath: withTempStore(t),
-    provisioner: fakeProvisioner,
+    providers: [oidcConfig],
   });
   assert.equal(service instanceof IdentityGateway, true);
 });
 
-test("createAuth defaults entryProviders to all oidcProviders when provisioner is set", (t) => {
+test("createAuth wires a provisioner onto the gateway when supplied", (t) => {
   const { service } = createAuth({
     origin: "http://127.0.0.1:3000",
     storePath: withTempStore(t),
+    providers: [oidcConfig],
     provisioner: fakeProvisioner,
   });
-  assert.equal(service instanceof IdentityGateway, true);
-  // Empty by default (no oidcProviders configured); still constructs cleanly.
   const gateway = service as IdentityGateway;
-  assert.equal(gateway.entryProviders.size, 0);
+  assert.equal(gateway.provisioner, fakeProvisioner);
+});
+
+test("createAuth defaults entry providers to all configured OIDC providers", (t) => {
+  const { service } = createAuth({
+    origin: "http://127.0.0.1:3000",
+    storePath: withTempStore(t),
+    providers: [oidcConfig, { ...oidcConfig, id: "other" }],
+  });
+  const gateway = service as IdentityGateway;
+  assert.deepEqual([...gateway.entryProviders].sort(), ["demo", "other"]);
 });

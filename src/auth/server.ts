@@ -132,12 +132,12 @@ export async function handleAuthRequest(
       writeJson(res, 405, { error: "Method not allowed" });
       return true;
     }
+    const gateway = requireGateway(ctx);
     try {
       if (action === "start") {
-        const result = await ctx.service.startIdentity(req, res, providerId);
-        writeJson(res, 200, result);
+        writeJson(res, 200, await gateway.startIdentity(req, res, providerId));
       } else {
-        await ctx.service.finishIdentity(req, res, providerId, url);
+        await gateway.finishIdentity(req, res, providerId, url);
         res.writeHead(302, { Location: redirectTo });
         res.end();
       }

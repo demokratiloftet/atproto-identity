@@ -34,7 +34,13 @@ export class IdentityGateway<
   constructor(options: IdentityGatewayOptions<A>) {
     super(options);
     this.provisioner = options.provisioner;
-    this.entryProviders = new Set(options.entryProviders || []);
+    // Default: all configured providers are valid entry points. Supply
+    // `entryProviders` explicitly only to restrict which providers can
+    // initiate sign-in (e.g. limit onboarding to a single federation).
+    this.entryProviders = new Set(
+      options.entryProviders ??
+        (options.providers ?? []).map((p) => p.definition.id),
+    );
   }
   onboarding(req: AuthRequest) {
     const token = this.token(req),
@@ -124,7 +130,7 @@ export class IdentityGateway<
       throw e;
     }
   }
-  async finishOidc(
+  async finishIdentity(
     req: AuthRequest,
     res: AuthResponse,
     providerId: string,

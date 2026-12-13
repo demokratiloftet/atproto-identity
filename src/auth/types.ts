@@ -25,13 +25,15 @@ export interface VerifiedIdentity {
   displayName?: string;
   acr?: string;
 }
+export type ClientAuthMethod =
+  "none" | "client_secret_basic" | "client_secret_post";
 export interface ProviderDefinition {
   id: string;
   label: string;
   issuer: string;
   clientId: string;
   clientSecret?: string;
-  clientAuth?: string;
+  clientAuth?: ClientAuthMethod;
   scopes: string;
   idTokenAlgorithm?: string;
   acrValues?: string;

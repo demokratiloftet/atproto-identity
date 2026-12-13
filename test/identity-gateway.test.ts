@@ -80,7 +80,7 @@ function setup(t: TestContext) {
     adopt();
     const callback = new URL(url);
     callback.searchParams.set("code", "fixture");
-    await auth.finishOidc(req, res, "org", callback);
+    await auth.finishIdentity(req, res, "org", callback);
     adopt();
   }
   async function at(d = did) {
@@ -148,18 +148,20 @@ test("replayed, wrong-browser and cancelled OIDC callbacks cannot create a sessi
   f.adopt();
   const callback = new URL(url);
   await assert.rejects(() =>
-    f.auth.finishOidc({ headers: {} }, f.res, "org", callback),
+    f.auth.finishIdentity({ headers: {} }, f.res, "org", callback),
   );
-  await f.auth.finishOidc(f.req, f.res, "org", callback);
+  await f.auth.finishIdentity(f.req, f.res, "org", callback);
   f.adopt();
-  await assert.rejects(() => f.auth.finishOidc(f.req, f.res, "org", callback));
+  await assert.rejects(() =>
+    f.auth.finishIdentity(f.req, f.res, "org", callback),
+  );
   const start = await f.auth.startIdentity(f.req, f.res, "org");
   f.adopt();
   let release: (identity: VerifiedIdentity) => void = () => {
     throw Error("callback not started");
   };
   f.provider.callback = () => new Promise((r) => (release = r));
-  const work = f.auth.finishOidc(f.req, f.res, "org", new URL(start.url));
+  const work = f.auth.finishIdentity(f.req, f.res, "org", new URL(start.url));
   await f.auth.logout(f.req, f.res);
   release(f.identity);
   await assert.rejects(() => work);
