@@ -1,7 +1,9 @@
 /**
- * [IMPORTANT] createAuth — single-call composition of AuthStore, AtprotoProvider,
- * and AuthService. Consumers call this with env-sourced options instead of
- * instantiating each piece and wiring the restricted-fetch allowlist themselves.
+ * [IMPORTANT] createAuth — single-call composition of the storage, AT OAuth
+ * client, OIDC providers (if any) and account provisioner (if any). Returns
+ * an AuthService for AT-only apps or an IdentityGateway when OIDC providers
+ * are configured. Consumers never construct OidcProvider or AuthService by
+ * hand; they pass env-sourced configuration here.
  */
 import { AuthStore } from "./store.ts";
 import { AuthService } from "./service.ts";
@@ -11,6 +13,15 @@ import { OidcProvider } from "./oidc.ts";
 import { restrictedFetch } from "./transport.ts";
 import { IdentityGateway } from "../identity/gateway.ts";
 import type { Provisioner } from "../identity/types.ts";
+import type { ProviderDefinition } from "./types.ts";
+
+/**
+ * Consumer-facing config for an OIDC provider. Mirrors ProviderDefinition
+ * minus the internal `demo` flag used by the test harness. createAuth builds
+ * the OidcProvider instance and injects origin/fetch/allowHttp from its own
+ * context, so consumers never touch those.
+ */
+export type OidcProviderConfig = Omit<ProviderDefinition, "demo">;
 
 export interface CreateAuthOptions {
   /** HTTPS in production, or loopback HTTP origin for isolated dev. */
@@ -24,44 +35,42 @@ export interface CreateAuthOptions {
   /** Session cookie name; defaults to "auth" (or "__Host-auth" over HTTPS). */
   cookieName?: string;
   /**
-   * Local-dev origins to allow on HTTP. Required when `origin` is http://;
-   * the library only accepts HTTP outbound calls to explicitly-allowed origins.
-   * Public HTTPS is always permitted via the built-in SSRF-safe fetch.
+   * AT Protocol PDS and PLC directory. Required when `origin` is http://
+   * (dev); the library restricts outbound HTTP to the pds/plc origins
+   * supplied here. Public HTTPS is always permitted via the SSRF-safe fetch.
    */
   pdsUrl?: string;
   plcUrl?: string;
   /**
-   * OIDC providers (Idrettens ID, Vipps, BankID, ...). Served via dynamic
-   * /auth/oidc/:providerId/{start,callback} routes in handleAuthRequest, and
-   * surfaced in /auth/state's `providers` array.
+   * OIDC providers (Idrettens ID, Vipps, BankID, Feide, ...). When non-empty,
+   * createAuth returns an IdentityGateway; routes
+   * /auth/oidc/:providerId/{start,callback} are served by handleAuthRequest.
    */
-  oidcProviders?: OidcProvider[];
+  providers?: OidcProviderConfig[];
   /**
-   * When set, createAuth returns an IdentityGateway instead of a plain
-   * AuthService — enabling OIDC-first onboarding with automatic AT account
-   * provisioning. The Provisioner is app-supplied (e.g. HandleProvisioner
-   * wrapping a PDS adapter). Gateway-specific routes
-   * (/auth/gateway/confirm-identity, /auth/gateway/create-account) are then
-   * served by handleAuthRequest.
+   * Account provisioner. When supplied together with `providers`, first-time
+   * OIDC sign-in auto-creates an AT account instead of returning 404 for an
+   * unlinked identity. Use `createPdsProvisioner` for the common case of
+   * creating accounts on a specific PDS.
    */
   provisioner?: Provisioner;
-  /**
-   * OIDC provider IDs that can be used as entry points for the onboarding
-   * flow. Defaults to all configured `oidcProviders` when `provisioner` is
-   * set. Ignored when `provisioner` is absent.
-   */
-  entryProviders?: string[];
 }
 
 export interface AuthContext {
   store: AuthStore;
   atproto: ReturnType<typeof createAtprotoProvider>;
   /**
-   * `AuthService` (plain login) or `IdentityGateway` (login + onboarding)
-   * depending on whether `provisioner` was supplied. IdentityGateway extends
-   * AuthService; use `instanceof IdentityGateway` to access onboarding methods.
+   * AT-OAuth, link, logout and `/auth/state` live on this. Also used by
+   * `handleAuthRequest` for route dispatch. When OIDC providers are
+   * configured this is the same instance as `gateway` (which extends
+   * AuthService) — see `gateway` for OIDC-specific methods.
    */
   service: AuthService;
+  /**
+   * Present when OIDC providers are configured. Exposes onboarding, account
+   * creation and OIDC sign-in without needing `instanceof` narrowing.
+   */
+  gateway?: IdentityGateway;
 }
 
 export function createAuth(options: CreateAuthOptions): AuthContext {
@@ -96,22 +105,46 @@ export function createAuth(options: CreateAuthOptions): AuthContext {
     plcUrl: options.plcUrl,
     handleResolver,
   });
-  const common = {
-    store,
-    atproto,
-    origin: options.origin,
-    cookieName: options.cookieName,
-    providers: options.oidcProviders,
-  };
-  const service = options.provisioner
-    ? new IdentityGateway({
-        ...common,
-        provisioner: options.provisioner,
-        entryProviders:
-          options.entryProviders ??
-          (options.oidcProviders ?? []).map((p) => p.definition.id),
-      })
-    : new AuthService(common);
 
-  return { store, atproto, service };
+  const providers = (options.providers ?? []).map(
+    (config) =>
+      new OidcProvider(
+        {
+          ...config,
+          // Default to "none" when no secret is supplied. Prevents consumers
+          // from having to spell out clientAuth: "none" for public clients.
+          clientAuth:
+            config.clientAuth ?? (config.clientSecret ? undefined : "none"),
+        },
+        {
+          origin: options.origin,
+          fetch: fetch ?? globalThis.fetch,
+          allowHttp,
+        },
+      ),
+  );
+
+  // OIDC providers configured → IdentityGateway (which extends AuthService).
+  // Nothing configured → plain AuthService (AT-only).
+  const gateway =
+    providers.length > 0
+      ? new IdentityGateway({
+          store,
+          atproto,
+          providers,
+          provisioner: options.provisioner,
+          origin: options.origin,
+          cookieName: options.cookieName,
+        })
+      : undefined;
+  const service =
+    gateway ??
+    new AuthService({
+      store,
+      atproto,
+      origin: options.origin,
+      cookieName: options.cookieName,
+    });
+
+  return { store, atproto, service, gateway };
 }
