@@ -21,5 +21,7 @@ export type * from "./auth/types.ts";
 
 export { IdentityGateway } from "./identity/gateway.ts";
 export { HandleProvisioner } from "./identity/handles.ts";
+export { createPdsProvisioner } from "./identity/pds-provisioner.ts";
 export type { IdentityGatewayOptions } from "./identity/gateway.ts";
+export type { PdsProvisionerOptions } from "./identity/pds-provisioner.ts";
 export type * from "./identity/types.ts";

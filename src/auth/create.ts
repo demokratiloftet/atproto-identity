@@ -9,6 +9,8 @@ import { createAtprotoProvider } from "./atproto.ts";
 import { createPdsHandleResolver } from "./atproto-resolver.ts";
 import { OidcProvider } from "./oidc.ts";
 import { restrictedFetch } from "./transport.ts";
+import { IdentityGateway } from "../identity/gateway.ts";
+import type { Provisioner } from "../identity/types.ts";
 
 export interface CreateAuthOptions {
   /** HTTPS in production, or loopback HTTP origin for isolated dev. */
@@ -34,11 +36,31 @@ export interface CreateAuthOptions {
    * surfaced in /auth/state's `providers` array.
    */
   oidcProviders?: OidcProvider[];
+  /**
+   * When set, createAuth returns an IdentityGateway instead of a plain
+   * AuthService — enabling OIDC-first onboarding with automatic AT account
+   * provisioning. The Provisioner is app-supplied (e.g. HandleProvisioner
+   * wrapping a PDS adapter). Gateway-specific routes
+   * (/auth/gateway/confirm-identity, /auth/gateway/create-account) are then
+   * served by handleAuthRequest.
+   */
+  provisioner?: Provisioner;
+  /**
+   * OIDC provider IDs that can be used as entry points for the onboarding
+   * flow. Defaults to all configured `oidcProviders` when `provisioner` is
+   * set. Ignored when `provisioner` is absent.
+   */
+  entryProviders?: string[];
 }
 
 export interface AuthContext {
   store: AuthStore;
   atproto: ReturnType<typeof createAtprotoProvider>;
+  /**
+   * `AuthService` (plain login) or `IdentityGateway` (login + onboarding)
+   * depending on whether `provisioner` was supplied. IdentityGateway extends
+   * AuthService; use `instanceof IdentityGateway` to access onboarding methods.
+   */
   service: AuthService;
 }
 
@@ -74,13 +96,22 @@ export function createAuth(options: CreateAuthOptions): AuthContext {
     plcUrl: options.plcUrl,
     handleResolver,
   });
-  const service = new AuthService({
+  const common = {
     store,
     atproto,
     origin: options.origin,
     cookieName: options.cookieName,
     providers: options.oidcProviders,
-  });
+  };
+  const service = options.provisioner
+    ? new IdentityGateway({
+        ...common,
+        provisioner: options.provisioner,
+        entryProviders:
+          options.entryProviders ??
+          (options.oidcProviders ?? []).map((p) => p.definition.id),
+      })
+    : new AuthService(common);
 
   return { store, atproto, service };
 }
