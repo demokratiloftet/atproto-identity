@@ -7,6 +7,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AuthService } from "./service.ts";
+import { IdentityGateway } from "../identity/gateway.ts";
 
 const JSON_BODY_LIMIT = 64 * 1024;
 
@@ -83,7 +84,29 @@ const routes: Record<string, Handler> = {
     await ctx.service.logout(req, res);
     writeJson(res, 200, { ok: true });
   },
+
+  // Gateway-only routes. Listed here so devs get a clear 404 instead of a
+  // silent fall-through when createAuth was called without a provisioner.
+  "POST /auth/gateway/confirm-identity": ({ ctx, req, res }) =>
+    writeJson(res, 200, requireGateway(ctx).confirmIdentity(req, res)),
+
+  "POST /auth/gateway/create-account": async ({ ctx, req, res }) => {
+    const body = await readJsonBody(req);
+    writeJson(
+      res,
+      200,
+      await requireGateway(ctx).createIdentityAccount(req, body),
+    );
+  },
 };
+
+function requireGateway(ctx: AuthRoutes): IdentityGateway {
+  if (!(ctx.service instanceof IdentityGateway))
+    throw Object.assign(new Error("Account provisioning is not enabled."), {
+      status: 404,
+    });
+  return ctx.service;
+}
 
 // Dynamic OIDC routes, one pair per configured IdentityProvider:
 //   POST /auth/oidc/:providerId/start
