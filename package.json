@@ -63,7 +63,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@atproto-labs/fetch-node": "0.4.6",
+    "@atproto-labs/fetch-node": "0.5.0",
     "@atproto/did": "0.5.7",
     "@atproto/oauth-client-node": "0.5.22",
     "@atproto/syntax": "0.7.9",
