@@ -85,7 +85,7 @@
     "@types/node": "24.19.1",
     "@types/react": "19.3.3",
     "jose": "6.2.19",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "react": "19.3.1",
     "typescript": "7.0.2"
   },
