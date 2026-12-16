@@ -70,7 +70,7 @@
     "@atproto-labs/fetch-node": "0.5.0",
     "@atproto/did": "0.5.7",
     "@atproto/oauth-client-node": "0.5.22",
-    "@atproto/syntax": "0.7.9",
+    "@atproto/syntax": "0.8.0",
     "openid-client": "6.9.1"
   },
   "peerDependencies": {
