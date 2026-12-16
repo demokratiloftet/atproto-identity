@@ -70,3 +70,23 @@ test("createAuth defaults entry providers to all configured OIDC providers", (t)
   const gateway = service as IdentityGateway;
   assert.deepEqual([...gateway.entryProviders].sort(), ["demo", "other"]);
 });
+
+test("createAuth propagates OAuth scope to the AT Protocol client metadata", (t) => {
+  const { atproto } = createAuth({
+    origin: "http://127.0.0.1:3000",
+    storePath: withTempStore(t),
+    scope: "atproto repo:no.demokratiloftet.post.message?action=*",
+  });
+  assert.equal(
+    atproto.metadata.scope,
+    "atproto repo:no.demokratiloftet.post.message?action=*",
+  );
+});
+
+test("createAuth defaults OAuth scope to 'atproto' when none is given", (t) => {
+  const { atproto } = createAuth({
+    origin: "http://127.0.0.1:3000",
+    storePath: withTempStore(t),
+  });
+  assert.equal(atproto.metadata.scope, "atproto");
+});

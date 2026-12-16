@@ -32,6 +32,14 @@ export interface CreateAuthOptions {
   encryptionKey?: string;
   /** Shown in OAuth client metadata. */
   clientName?: string;
+  /**
+   * AT Protocol OAuth scope the app requests from the user's PDS. Defaults
+   * to `"atproto"` (identity read only). Apps that write records on the
+   * user's behalf must widen this — for example `"atproto repo:*?action=*"`
+   * for full repo access, or `"atproto repo:<nsid>?action=*"` scoped to a
+   * single lexicon. Must include `atproto`.
+   */
+  scope?: string;
   /** Session cookie name; defaults to "auth" (or "__Host-auth" over HTTPS). */
   cookieName?: string;
   /**
@@ -100,6 +108,7 @@ export function createAuth(options: CreateAuthOptions): AuthContext {
     origin: options.origin,
     store,
     clientName: options.clientName,
+    scope: options.scope,
     allowHttp,
     fetch,
     plcUrl: options.plcUrl,
