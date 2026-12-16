@@ -11,7 +11,9 @@ export type {
 } from "./auth/create.ts";
 
 export { handleAuthRequest } from "./auth/server.ts";
-export type { AuthRoutes } from "./auth/server.ts";
+export type { AuthRoutes, HandleAuthRequestOptions } from "./auth/server.ts";
+
+export type { UserGrant, GrantsSource } from "./auth/grants.ts";
 
 export { writeRecord } from "./auth/writes.ts";
 export type { WriteRecordSpec, WriteRecordResult } from "./auth/writes.ts";
