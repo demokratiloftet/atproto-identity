@@ -95,6 +95,16 @@ const routes: Record<string, Handler> = {
     writeJson(res, 200, { ok: true });
   },
 
+  // Self-service "log me out of all devices". Requires an authenticated
+  // session; revokes every session for the caller's DID and clears the
+  // current cookie. Operator-initiated revocation (security incident, GDPR
+  // response) uses `authService.revokeAll(did)` directly and attaches its
+  // own authorization check.
+  "POST /auth/revoke-all": async ({ ctx, req, res }) => {
+    await ctx.service.revokeAllSelf(req, res);
+    writeJson(res, 200, { ok: true });
+  },
+
   // Gateway-only routes. Listed here so devs get a clear 404 instead of a
   // silent fall-through when createAuth was called without a provisioner.
   "POST /auth/gateway/confirm-identity": ({ ctx, req, res }) =>
@@ -129,16 +139,46 @@ export interface HandleAuthRequestOptions {
   /** Called by `GET /auth/me` to produce the signed-in user's role grants.
    *  Omit to have `/auth/me` always return an empty grants array. */
   grantsSource?: GrantsSource;
+  /**
+   * Called before each matched `/auth/*` request is dispatched. Throw to
+   * block the request — the thrown error's `.status` becomes the HTTP
+   * status. Use 429 for "too many requests":
+   *
+   *     rateLimiter: (req) => {
+   *       if (overLimit(req.socket.remoteAddress))
+   *         throw Object.assign(new Error("Too many requests"), { status: 429 });
+   *     }
+   *
+   * Return (or resolve) to allow. The hook runs for every `/auth/*` path,
+   * including OIDC callbacks — scope with `req.url` / `req.method` as the
+   * caller sees fit. `/auth/*` endpoints handle unauthenticated input
+   * (login, OAuth callback, state), so brute-force and bot-storm
+   * mitigation belongs here rather than in each consumer.
+   */
+  rateLimiter?: (req: IncomingMessage) => void | Promise<void>;
 }
 
 export async function handleAuthRequest(
   ctx: AuthRoutes,
   req: IncomingMessage,
   res: ServerResponse,
-  { redirectTo = "/", grantsSource }: HandleAuthRequestOptions = {},
+  {
+    redirectTo = "/",
+    grantsSource,
+    rateLimiter,
+  }: HandleAuthRequestOptions = {},
 ): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith("/auth/")) return false;
+
+  if (rateLimiter) {
+    try {
+      await rateLimiter(req);
+    } catch (e) {
+      writeError(res, e);
+      return true;
+    }
+  }
 
   const oidc = OIDC_PATH.exec(url.pathname);
   if (oidc) {

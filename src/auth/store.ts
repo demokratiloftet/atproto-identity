@@ -315,7 +315,83 @@ export class AuthStore {
       .prepare("INSERT INTO audit(did,provider,action,at) VALUES(?,?,?,?)")
       .run(did, provider, action, Date.now());
   }
+  /**
+   * Query the audit log. Returns rows ordered by most-recent first, bounded
+   * by `limit` (default 100, max 1000 so a mis-set filter cannot pull the
+   * full table into memory). All filter fields are optional and combined
+   * with AND. Returned objects are plain data — no lazy getters, safe to
+   * JSON-serialize.
+   *
+   * This is an admin / incident-response primitive. The library does not
+   * authenticate the caller; consumers must gate access to this method
+   * (role check in an admin route, CLI tool running under restricted shell,
+   * etc.) before exposing results.
+   */
+  queryAuditLog(query: AuditQuery = {}): AuditEntry[] {
+    const { did, action, from, to, limit: rawLimit = 100 } = query;
+    const limit = Math.max(1, Math.min(1000, Math.floor(rawLimit)));
+    const clauses: string[] = [];
+    const args: Array<string | number> = [];
+    if (did !== undefined) {
+      clauses.push("did = ?");
+      args.push(did);
+    }
+    if (action !== undefined) {
+      clauses.push("action = ?");
+      args.push(action);
+    }
+    if (from !== undefined) {
+      clauses.push("at >= ?");
+      args.push(from);
+    }
+    if (to !== undefined) {
+      clauses.push("at < ?");
+      args.push(to);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const sql = `SELECT id, did, provider, action, at FROM audit ${where} ORDER BY id DESC LIMIT ?`;
+    const rows = this.db.prepare(sql).all(...args, limit);
+    return rows.map((row) => {
+      if (
+        typeof row.id !== "number" ||
+        typeof row.did !== "string" ||
+        typeof row.action !== "string" ||
+        typeof row.at !== "number" ||
+        (row.provider !== null && typeof row.provider !== "string")
+      )
+        throw new Error("Invalid audit row");
+      return {
+        id: row.id,
+        did: row.did,
+        provider: row.provider as string | null,
+        action: row.action,
+        at: row.at,
+      };
+    });
+  }
   close() {
     this.db.close();
   }
+}
+
+export interface AuditEntry {
+  id: number;
+  did: string;
+  provider: string | null;
+  action: string;
+  /** Epoch milliseconds (UTC) when the action was recorded. */
+  at: number;
+}
+
+export interface AuditQuery {
+  /** Filter to a single DID. */
+  did?: string;
+  /** Filter to a single action string (e.g. "login-linked", "revoke-all"). */
+  action?: string;
+  /** Inclusive lower bound on `at` (epoch millis). */
+  from?: number;
+  /** Exclusive upper bound on `at` (epoch millis). */
+  to?: number;
+  /** Max rows. Default 100, clamped to [1, 1000]. */
+  limit?: number;
 }

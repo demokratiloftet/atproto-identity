@@ -46,8 +46,10 @@ export function useSession({
 }
 
 /** Parse an `/auth/me` payload. Returns null for anything that does not look
- *  like a signed-in user; keeps only grants that match the UserGrant shape. */
-function parseSession(body: unknown): UserSession | null {
+ *  like a signed-in user; keeps only grants that match the UserGrant shape.
+ *  Exported so tests can exercise the parser without a React runtime.
+ *  @internal */
+export function parseSession(body: unknown): UserSession | null {
   if (body === null || typeof body !== "object") return null;
   const b = body as { did?: unknown; grants?: unknown };
   if (typeof b.did !== "string") return null;
