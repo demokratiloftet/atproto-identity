@@ -10,6 +10,7 @@ import {
   type OidcProviderConfig,
   type Provisioner,
 } from "../src/index.ts";
+import { publicFetch } from "../src/auth/public-transport.ts";
 
 function withTempStore(t: { after: (fn: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "loftet-createauth-"));
@@ -89,4 +90,22 @@ test("createAuth defaults OAuth scope to 'atproto' when none is given", (t) => {
     storePath: withTempStore(t),
   });
   assert.equal(atproto.metadata.scope, "atproto");
+});
+
+test("createAuth wires OIDC providers with the SSRF-safe publicFetch in prod", (t) => {
+  // HTTPS origin → the dev-only restrictedFetch is not injected, so OIDC
+  // providers must receive publicFetch by default. Without it, a compromised
+  // discovery document could point at an internal IP and trigger SSRF.
+  const { gateway } = createAuth({
+    origin: "https://app.example",
+    storePath: withTempStore(t),
+    providers: [oidcConfig],
+  });
+  const provider = gateway?.providers.get("demo");
+  assert.ok(provider);
+  assert.equal(
+    (provider as { fetch: unknown }).fetch,
+    publicFetch,
+    "OIDC provider must default to publicFetch in prod",
+  );
 });
