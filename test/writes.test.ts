@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeRecord, uploadBlob } from "../src/auth/writes.ts";
+import { writeRecord, uploadBlob, deleteRecord } from "../src/auth/writes.ts";
 import type { AuthContext } from "../src/index.ts";
 
 /** Minimal AuthContext whose `client.restore()` returns a session with a
- *  caller-supplied `fetchHandler`. Enough for writeRecord/uploadBlob. */
+ *  caller-supplied `fetchHandler`. Enough for the write helpers. */
 function mockAuth(
   fetchHandler: (path: string, init?: RequestInit) => Promise<Response>,
 ): AuthContext {
@@ -102,5 +102,42 @@ test("uploadBlob throws when the PDS returns a non-2xx response", async () => {
   await assert.rejects(
     uploadBlob(auth, "did:plc:abc", new Uint8Array(1), "image/png"),
     /uploadBlob failed: 413 BlobTooLarge/,
+  );
+});
+
+test("deleteRecord posts deleteRecord with repo/collection/rkey", async () => {
+  let capturedPath: string | undefined;
+  let capturedInit: RequestInit | undefined;
+  const auth = mockAuth(async (path, init) => {
+    capturedPath = path;
+    capturedInit = init;
+    return new Response("{}", { status: 200 });
+  });
+
+  await deleteRecord(auth, "did:plc:abc", {
+    collection: "org.example.post",
+    rkey: "r1",
+  });
+
+  assert.equal(capturedPath, "/xrpc/com.atproto.repo.deleteRecord");
+  assert.equal(capturedInit?.method, "POST");
+  assert.deepEqual(JSON.parse(String(capturedInit?.body)), {
+    repo: "did:plc:abc",
+    collection: "org.example.post",
+    rkey: "r1",
+  });
+});
+
+test("deleteRecord throws when the PDS returns a non-2xx response", async () => {
+  const auth = mockAuth(
+    async () => new Response("InvalidRequest", { status: 400 }),
+  );
+
+  await assert.rejects(
+    deleteRecord(auth, "did:plc:abc", {
+      collection: "org.example.post",
+      rkey: "r1",
+    }),
+    /deleteRecord failed: 400 InvalidRequest/,
   );
 });
