@@ -38,7 +38,6 @@ export interface ProviderDefinition {
   idTokenAlgorithm?: string;
   acrValues?: string;
   requiredAcr?: string;
-  demo?: boolean;
 }
 export interface OidcFlow {
   state: string;

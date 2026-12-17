@@ -10,46 +10,56 @@ migration](docs/BRANCHES.md).
 
 ## Start with standard sign-in
 
-```ts
-import { AuthStore } from "atproto-identity/store";
-import { createAtprotoProvider } from "atproto-identity/atproto";
-import { AuthService } from "atproto-identity/session";
+Most apps only need `createAuth` + `handleAuthRequest`:
 
-const origin = "https://your-app.example";
-const store = new AuthStore(
-  "./private-auth-data",
-  process.env.AUTH_ENCRYPTION_KEY,
-);
-const atproto = createAtprotoProvider({
-  origin,
-  store,
+```ts
+import { createAuth, handleAuthRequest } from "atproto-identity";
+
+const auth = createAuth({
+  origin: "https://your-app.example",
+  storePath: "./private-auth-data",
+  encryptionKey: process.env.AUTH_ENCRYPTION_KEY,
   clientName: "Your app",
 });
-const auth = new AuthService({ origin, store, atproto });
+
+// In your HTTP handler:
+if (await handleAuthRequest(auth, req, res)) return;
 ```
+
+`createAuth` composes the encrypted store, AT OAuth client, OIDC providers (when
+configured) and the account provisioner (when supplied). `handleAuthRequest`
+serves the standard `/auth/*` routes; for everything else, your app's own
+routing continues. See [AT Protocol composition](docs/ATPROTO.md) for the
+longhand that explains what `createAuth` assembles.
 
 Accept a handle, DID or HTTPS account-provider URL. The official AT Protocol SDK
 resolves the identity, discovers its PDS and OAuth server, and verifies the
 result. The default scope is always `atproto` (identity only). Apps explicitly
 request additional permissions. No Bluesky/Eurosky-specific adapter is required.
 
-Serve `atproto.metadata` and bind the start/callback methods to your HTTP routes;
-see [AT Protocol composition](docs/ATPROTO.md). Add only the blocks you need:
+## Entry points
 
-| Package / import             | Responsibility                                                        |
-| ---------------------------- | --------------------------------------------------------------------- |
-| `atproto-identity/atproto`   | OAuth client, public metadata and optional resolver adapter           |
-| `atproto-identity/session`   | Browser binding, session rotation and explicit account linking        |
-| `atproto-identity/store`     | Encrypted SQLite persistence                                          |
-| `atproto-identity/transport` | Public HTTPS discovery or explicit origin allowlist                   |
-| `atproto-identity/oidc`      | Generic OIDC validation for app-supplied providers                    |
-| `atproto-identity/gateway`   | Optional OIDC-first onboarding, followed by AT proof and consent      |
-| `atproto-identity/handles`   | Optional namespace policy around an app-supplied provisioning adapter |
+| Import                    | Runs                | Contains                                                                                                                                         |
+| ------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `atproto-identity`        | server              | `createAuth`, `createPdsProvisioner`, `AuthService`, `AuthStore`, `OidcProvider`, `IdentityGateway`, `publicFetch`, `restrictedFetch`, all types |
+| `atproto-identity/server` | server              | `handleAuthRequest` — Node http(s) handler for the `/auth/*` routes                                                                              |
+| `atproto-identity/client` | browser, with React | `useSession` — React hook that reads `/auth/me` to hydrate the signed-in user                                                                    |
 
-Root imports remain available. Package names identify the maintainer; they do
-not select a PDS, organisation, domain or app policy. Generic OIDC/onboarding is
-optional and does not replace AT OAuth. Login and identity linkage never imply
-membership, organisation verification or publishing rights.
+Everything advanced (direct `AuthService`, `AuthStore`, `OidcProvider`, custom
+transports) is reachable via the root import. Login and identity linkage never
+imply membership, organisation verification or publishing rights — authorization
+belongs to the consuming app.
+
+## What else is in here
+
+Beyond the login flow, the library ships a few primitives that most apps will
+need before going to production. They are documented in detail in
+[SECURITY.md](SECURITY.md):
+
+- `publicFetch` — SSRF-safe fetch used for every outbound call in production. Regression tests in [`test/public-fetch.test.ts`](test/public-fetch.test.ts) cover loopback, RFC 1918, cloud metadata, IPv4-mapped IPv6, `file://` and credential smuggling.
+- `handleAuthRequest`'s `rateLimiter` hook — plug in a per-IP/per-DID throttle for `/auth/*` endpoints. Without it, login brute-force and bot storms are unbounded.
+- `AuthService.revokeAll(did)` — operator-facing session revocation (incident response). The paired `POST /auth/revoke-all` is a self-service "log me out of all devices".
+- `AuthStore.queryAuditLog({ did, action, from, to, limit })` — read-side of the audit log for admin consoles and post-incident investigation.
 
 ## Develop
 
