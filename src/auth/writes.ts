@@ -1,8 +1,9 @@
 /**
- * [IMPORTANT] writeRecord — thin helper over `OAuthSession.fetchHandler` for
- * the common case of writing a single record on behalf of the logged-in user.
- * Keeps body construction, Content-Type and error handling in one place so
- * consumers do not repeat the same ~15 lines in every call site.
+ * [IMPORTANT] writeRecord / uploadBlob — thin helpers over
+ * `OAuthSession.fetchHandler` for the common cases of writing a record or
+ * uploading a blob on behalf of the logged-in user. Keep body construction,
+ * Content-Type and error handling in one place so consumers do not repeat the
+ * same ~15 lines in every call site.
  *
  * Any consumer that needs raw PDS access can still reach
  * `auth.atproto.client.restore(did)` directly.
@@ -62,4 +63,56 @@ export async function writeRecord(
     cid: string;
   };
   return { uri: parsed.uri, cid: parsed.cid };
+}
+
+/** AT Protocol blob reference, as returned by `com.atproto.repo.uploadBlob`
+ *  and as stored in records that attach a blob. */
+export interface BlobRef {
+  $type: "blob";
+  ref: { $link: string };
+  mimeType: string;
+  size: number;
+}
+
+export interface UploadBlobResult {
+  /** The blob reference. Embed as-is in a record field that expects a blob. */
+  blob: BlobRef;
+}
+
+/**
+ * Upload a blob to the user's PDS repo via their OAuth session. Restores
+ * the session from the auth store and calls `com.atproto.repo.uploadBlob`
+ * through the OAuth client's DPoP-bound fetch handler.
+ *
+ * Caller is responsible for size and mime-type constraints — these are
+ * record-specific (defined by the lexicon of the record that will reference
+ * the blob) and the PDS will reject anything outside its own limits. This
+ * helper is lexicon-agnostic.
+ *
+ * Throws on any non-2xx response with the status and raw body attached to
+ * the message so callers can surface a meaningful error.
+ */
+export async function uploadBlob(
+  auth: AuthContext,
+  did: string,
+  bytes: Uint8Array,
+  mimeType: string,
+): Promise<UploadBlobResult> {
+  const session = await auth.atproto.client.restore(did);
+  const response = await session.fetchHandler(
+    "/xrpc/com.atproto.repo.uploadBlob",
+    {
+      method: "POST",
+      headers: { "Content-Type": mimeType },
+      // Uint8Array is a valid BodyInit at runtime, but TypeScript's node
+      // fetch types reject it directly; cast through BodyInit.
+      body: bytes as unknown as BodyInit,
+    },
+  );
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`PDS uploadBlob failed: ${response.status} ${detail}`);
+  }
+  const parsed = (await response.json()) as { blob: BlobRef };
+  return { blob: parsed.blob };
 }
