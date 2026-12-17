@@ -11,6 +11,7 @@ import { createAtprotoProvider } from "./atproto.ts";
 import { createPdsHandleResolver } from "./atproto-resolver.ts";
 import { OidcProvider } from "./oidc.ts";
 import { restrictedFetch } from "./transport.ts";
+import { publicFetch } from "./public-transport.ts";
 import { IdentityGateway } from "../identity/gateway.ts";
 import type { Provisioner } from "../identity/types.ts";
 import type { ProviderDefinition } from "./types.ts";
@@ -127,7 +128,10 @@ export function createAuth(options: CreateAuthOptions): AuthContext {
         },
         {
           origin: options.origin,
-          fetch: fetch ?? globalThis.fetch,
+          // OIDC discovery, token endpoint, JWKS and userinfo all call out to
+          // the issuer. Default to publicFetch so a malicious or compromised
+          // discovery document cannot induce an SSRF against internal hosts.
+          fetch: fetch ?? publicFetch,
           allowHttp,
         },
       ),
