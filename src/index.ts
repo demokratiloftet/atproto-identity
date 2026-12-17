@@ -15,8 +15,14 @@ export type { AuthRoutes, HandleAuthRequestOptions } from "./auth/server.ts";
 
 export type { UserGrant, GrantsSource } from "./auth/grants.ts";
 
-export { writeRecord } from "./auth/writes.ts";
-export type { WriteRecordSpec, WriteRecordResult } from "./auth/writes.ts";
+export { writeRecord, uploadBlob, deleteRecord } from "./auth/writes.ts";
+export type {
+  WriteRecordSpec,
+  WriteRecordResult,
+  UploadBlobResult,
+  BlobRef,
+  DeleteRecordSpec,
+} from "./auth/writes.ts";
 
 export { createPdsProvisioner } from "./identity/pds-provisioner.ts";
 export type { PdsProvisionerOptions } from "./identity/pds-provisioner.ts";
