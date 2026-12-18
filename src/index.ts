@@ -13,8 +13,6 @@ export type {
 export { handleAuthRequest } from "./auth/server.ts";
 export type { AuthRoutes, HandleAuthRequestOptions } from "./auth/server.ts";
 
-export type { UserGrant, GrantsSource } from "./auth/grants.ts";
-
 export { createPdsProvisioner } from "./identity/pds-provisioner.ts";
 export type { PdsProvisionerOptions } from "./identity/pds-provisioner.ts";
 

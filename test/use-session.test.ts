@@ -21,71 +21,11 @@ test("parseSession returns null when did is missing or not a string", () => {
   assert.equal(parseSession({}), null);
   assert.equal(parseSession({ did: 42 }), null);
   assert.equal(parseSession({ did: null }), null);
-  assert.equal(parseSession({ grants: [] }), null);
 });
 
-test("parseSession accepts a minimal signed-in user with no grants", () => {
+test("parseSession accepts a minimal signed-in user", () => {
   assert.deepEqual(parseSession({ did: "did:plc:abc" }), {
     did: "did:plc:abc",
-    grants: [],
-  });
-});
-
-test("parseSession keeps well-formed grants and drops malformed ones", () => {
-  const body = {
-    did: "did:plc:abc",
-    grants: [
-      { subject: "did:plc:abc", role: "arrangor" },
-      { subject: "did:plc:abc", role: "trener", scope: "team-a" },
-      { subject: 42, role: "spiller" }, // bad subject type
-      { role: "coach" }, // missing subject
-      "not an object", // not an object
-      null,
-      { subject: "did:plc:abc" }, // missing role
-    ],
-  };
-  const parsed = parseSession(body);
-  assert.deepEqual(parsed, {
-    did: "did:plc:abc",
-    grants: [
-      { subject: "did:plc:abc", role: "arrangor" },
-      { subject: "did:plc:abc", role: "trener", scope: "team-a" },
-    ],
-  });
-});
-
-test("parseSession preserves optional expiresAt in several shapes", () => {
-  const now = Date.now();
-  const nowDate = new Date(now);
-  const body = {
-    did: "did:plc:abc",
-    grants: [
-      { subject: "did:plc:abc", role: "r1", expiresAt: "2027-01-15T00:00:00Z" },
-      { subject: "did:plc:abc", role: "r2", expiresAt: now },
-      { subject: "did:plc:abc", role: "r3", expiresAt: nowDate },
-      { subject: "did:plc:abc", role: "r4", expiresAt: {} }, // bad — dropped
-    ],
-  };
-  const grants = parseSession(body)!.grants;
-  assert.equal(grants.length, 4);
-  assert.equal(grants[0]!.expiresAt, "2027-01-15T00:00:00Z");
-  assert.equal(grants[1]!.expiresAt, now);
-  assert.equal(grants[2]!.expiresAt, nowDate);
-  assert.equal("expiresAt" in grants[3]!, false);
-});
-
-test("parseSession returns empty grants when grants is missing or not an array", () => {
-  assert.deepEqual(parseSession({ did: "did:plc:abc", grants: "nope" }), {
-    did: "did:plc:abc",
-    grants: [],
-  });
-  assert.deepEqual(parseSession({ did: "did:plc:abc", grants: null }), {
-    did: "did:plc:abc",
-    grants: [],
-  });
-  assert.deepEqual(parseSession({ did: "did:plc:abc" }), {
-    did: "did:plc:abc",
-    grants: [],
   });
 });
 
@@ -94,9 +34,8 @@ test("parseSession ignores unknown top-level fields silently", () => {
   // the payload or leak those fields into UserSession.
   const parsed = parseSession({
     did: "did:plc:abc",
-    grants: [],
     nextThing: "value",
     maintenanceFlag: true,
   });
-  assert.deepEqual(parsed, { did: "did:plc:abc", grants: [] });
+  assert.deepEqual(parsed, { did: "did:plc:abc" });
 });

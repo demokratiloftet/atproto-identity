@@ -8,7 +8,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AuthService } from "./service.ts";
 import { IdentityGateway } from "../identity/gateway.ts";
-import type { GrantsSource } from "./grants.ts";
 
 const JSON_BODY_LIMIT = 64 * 1024;
 
@@ -58,7 +57,6 @@ interface HandlerArgs {
   res: ServerResponse;
   url: URL;
   redirectTo: string;
-  grantsSource?: GrantsSource;
 }
 
 type Handler = (args: HandlerArgs) => Promise<void> | void;
@@ -70,12 +68,8 @@ const routes: Record<string, Handler> = {
   "GET /auth/state": ({ ctx, req, res }) =>
     writeJson(res, 200, ctx.service.state(req)),
 
-  "GET /auth/me": async ({ ctx, req, res, grantsSource }) => {
-    const session = ctx.service.current(req);
-    const did = session?.did ?? null;
-    const grants =
-      did && grantsSource ? await Promise.resolve(grantsSource(did)) : [];
-    writeJson(res, 200, { did, grants });
+  "GET /auth/me": ({ ctx, req, res }) => {
+    writeJson(res, 200, { did: ctx.service.current(req)?.did ?? null });
   },
 
   "POST /auth/atproto/start": async ({ ctx, req, res }) => {
@@ -136,9 +130,6 @@ const OIDC_PATH = /^\/auth\/oidc\/([a-z][a-z0-9-]{0,40})\/(start|callback)$/;
 export interface HandleAuthRequestOptions {
   /** Where OIDC/AT OAuth callbacks redirect after a successful finish. */
   redirectTo?: string;
-  /** Called by `GET /auth/me` to produce the signed-in user's role grants.
-   *  Omit to have `/auth/me` always return an empty grants array. */
-  grantsSource?: GrantsSource;
   /**
    * Called before each matched `/auth/*` request is dispatched. Throw to
    * block the request — the thrown error's `.status` becomes the HTTP
@@ -162,11 +153,7 @@ export async function handleAuthRequest(
   ctx: AuthRoutes,
   req: IncomingMessage,
   res: ServerResponse,
-  {
-    redirectTo = "/",
-    grantsSource,
-    rateLimiter,
-  }: HandleAuthRequestOptions = {},
+  { redirectTo = "/", rateLimiter }: HandleAuthRequestOptions = {},
 ): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith("/auth/")) return false;
@@ -212,7 +199,7 @@ export async function handleAuthRequest(
     return true;
   }
   try {
-    await handler({ ctx, req, res, url, redirectTo, grantsSource });
+    await handler({ ctx, req, res, url, redirectTo });
   } catch (e) {
     writeError(res, e);
   }
