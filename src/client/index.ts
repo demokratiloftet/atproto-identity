@@ -3,4 +3,3 @@
 
 export { useSession } from "./useSession.ts";
 export type { UserSession, UseSessionOptions } from "./useSession.ts";
-export type { UserGrant } from "../auth/grants.ts";

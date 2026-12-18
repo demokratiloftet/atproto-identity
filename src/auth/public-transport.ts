@@ -18,4 +18,6 @@ const request = safeFetchWrap({
 });
 
 export const publicFetch: Fetch = (input, init) =>
-  request(input, { redirect: "error", ...init });
+  // Spread init FIRST so our safe defaults win: a caller cannot accidentally
+  // pass redirect: "follow" and bypass the SSRF-safe no-redirect policy.
+  request(input, { ...init, redirect: "error" });

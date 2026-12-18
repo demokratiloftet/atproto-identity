@@ -91,7 +91,7 @@ test("rateLimiter that returns normally lets the request proceed", async (t) => 
   // /auth/me on an unauthenticated request returns did:null, status 200.
   const response = await fetch(`${origin}/auth/me`);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { did: null, grants: [] });
+  assert.deepEqual(await response.json(), { did: null });
 });
 
 test("rateLimiter runs before OIDC dispatch — blocks before provider lookup", async (t) => {

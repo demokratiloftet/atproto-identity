@@ -9,7 +9,6 @@ import {
   type ServerResponse,
 } from "node:http";
 import { createAuth, handleAuthRequest } from "../src/index.ts";
-import type { GrantsSource } from "../src/auth/grants.ts";
 
 function withTempStore(t: { after: (fn: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "loftet-auth-me-"));
@@ -17,20 +16,15 @@ function withTempStore(t: { after: (fn: () => void) => void }) {
   return dir;
 }
 
-/** Start an http server that forwards /auth/* to handleAuthRequest and fall
- *  through for anything else. Returns the origin + close(). */
-async function startServer(
-  t: { after: (fn: () => void) => void },
-  options: { grantsSource?: GrantsSource } = {},
-) {
+/** Start an http server that forwards /auth/* to handleAuthRequest and falls
+ *  through for anything else. Returns the origin. */
+async function startServer(t: { after: (fn: () => void) => void }) {
   const ctx = createAuth({
     origin: "http://127.0.0.1:3000",
     storePath: withTempStore(t),
   });
   const server = createServer(async (req, res) => {
-    const handled = await handleAuthRequest(ctx, req, res, {
-      grantsSource: options.grantsSource,
-    });
+    const handled = await handleAuthRequest(ctx, req, res);
     if (!handled) {
       res.writeHead(404);
       res.end();
@@ -42,35 +36,11 @@ async function startServer(
   return `http://127.0.0.1:${port}`;
 }
 
-test("/auth/me returns did=null and empty grants when not signed in", async (t) => {
+test("/auth/me returns did=null when not signed in", async (t) => {
   const origin = await startServer(t);
   const r = await fetch(`${origin}/auth/me`);
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { did: null, grants: [] });
-});
-
-test("/auth/me returns empty grants when no grantsSource is configured", async (t) => {
-  // We cannot easily simulate a signed-in session without going through the
-  // full OAuth flow; the "did=null + empty grants" path above already covers
-  // the empty grantsSource branch for the unauthenticated case. This test
-  // documents that grantsSource is optional and defaults to [].
-  const origin = await startServer(t);
-  const r = await fetch(`${origin}/auth/me`);
-  const body = (await r.json()) as { did: unknown; grants: unknown };
-  assert.equal(body.did, null);
-  assert.deepEqual(body.grants, []);
-});
-
-test("grantsSource is not invoked for anonymous requests", async (t) => {
-  let calls = 0;
-  const origin = await startServer(t, {
-    grantsSource: () => {
-      calls += 1;
-      return [];
-    },
-  });
-  await fetch(`${origin}/auth/me`);
-  assert.equal(calls, 0, "grantsSource should not run without a session");
+  assert.deepEqual(await r.json(), { did: null });
 });
 
 test("/auth/me is served under /auth/ and does not short-circuit other handlers", async (t) => {
