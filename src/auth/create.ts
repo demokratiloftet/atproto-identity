@@ -17,12 +17,13 @@ import type { Provisioner } from "../identity/types.ts";
 import type { ProviderDefinition } from "./types.ts";
 
 /**
- * Consumer-facing config for an OIDC provider. Mirrors ProviderDefinition
- * minus the internal `demo` flag used by the test harness. createAuth builds
- * the OidcProvider instance and injects origin/fetch/allowHttp from its own
- * context, so consumers never touch those.
+ * Consumer-facing config for an OIDC provider. Shape-equal to
+ * `ProviderDefinition`; aliased for a name that describes the caller's
+ * intent. createAuth builds the OidcProvider instance and injects
+ * origin/fetch/allowHttp from its own context, so consumers never touch
+ * those.
  */
-export type OidcProviderConfig = Omit<ProviderDefinition, "demo">;
+export type OidcProviderConfig = ProviderDefinition;
 
 export interface CreateAuthOptions {
   /** HTTPS in production, or loopback HTTP origin for isolated dev. */
