@@ -8,9 +8,11 @@ SDK for identity verification, PKCE, PAR, DPoP, OAuth discovery and token refres
 ## Smallest composition
 
 ```ts
-import { AuthStore } from "atproto-identity/store";
-import { createAtprotoProvider } from "atproto-identity/atproto";
-import { AuthService } from "atproto-identity/session";
+import {
+  AuthStore,
+  createAtprotoProvider,
+  AuthService,
+} from "atproto-identity";
 
 const origin = "https://your-app.example";
 const store = new AuthStore(
@@ -60,19 +62,23 @@ requests. Actual API access depends on the granted scope and the host's features
 
 ## Add blocks as needed
 
-| Need                                       | Import                                                                           |
-| ------------------------------------------ | -------------------------------------------------------------------------------- |
-| OAuth and its public metadata              | `createAtprotoProvider`, `atprotoClientMetadata` from `atproto-identity/atproto` |
-| Browser sessions                           | `AuthService` from `atproto-identity/session`                                    |
-| Encrypted persistence                      | `AuthStore` from `atproto-identity/store`                                        |
-| Public HTTPS / controlled network          | `publicFetch`, `restrictedFetch` from `atproto-identity/transport`               |
-| Organisation OIDC                          | `OidcProvider` from `atproto-identity/oidc`                                      |
-| Explicit linking and OIDC-first onboarding | `IdentityGateway` from `atproto-identity/gateway`                                |
-| Approved handle namespaces                 | `HandleProvisioner` from `atproto-identity/handles`                              |
+Everything advanced is imported from the root entry `atproto-identity`:
 
-All previous root imports still work. The low-level metadata builder can also be
-used directly with `NodeOAuthClient` when an application owns its storage and
-locking. No extra service wrapper or social-profile dependency is required.
+| Need                                       | Import                                           |
+| ------------------------------------------ | ------------------------------------------------ |
+| OAuth and its public metadata              | `createAtprotoProvider`, `atprotoClientMetadata` |
+| Browser sessions                           | `AuthService`                                    |
+| Encrypted persistence                      | `AuthStore`                                      |
+| Public HTTPS / controlled network          | `publicFetch`, `restrictedFetch`                 |
+| Organisation OIDC                          | `OidcProvider`                                   |
+| Explicit linking and OIDC-first onboarding | `IdentityGateway`                                |
+| Approved handle namespaces                 | `HandleProvisioner`                              |
+
+The subpath exports are `./server` (for `handleAuthRequest`) and `./client`
+(for the React `useSession` hook); the rest are reachable via the root
+import. The low-level metadata builder can also be used directly with
+`NodeOAuthClient` when an application owns its storage and locking. No
+extra service wrapper or social-profile dependency is required.
 
 ## Discovery and network policy
 
@@ -107,8 +113,8 @@ When an application needs a controlled resolver, compose it explicitly:
 import {
   createAtprotoProvider,
   createPdsHandleResolver,
-} from "atproto-identity/atproto";
-import { restrictedFetch } from "atproto-identity/transport";
+  restrictedFetch,
+} from "atproto-identity";
 
 const request = restrictedFetch(config.allowedOrigins);
 const atproto = createAtprotoProvider({

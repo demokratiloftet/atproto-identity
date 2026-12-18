@@ -123,7 +123,6 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
       providers: [...this.providers.values()].map((p) => ({
         id: p.definition.id,
         label: p.definition.label,
-        demo: p.definition.demo === true,
       })),
       links: user
         ? this.store.listLinks(user.did).map((l) => ({
@@ -301,6 +300,37 @@ export class AuthService<A extends AtprotoProvider = AtprotoProvider> {
     this.store.unlink(user.did, provider);
     return { ok: true };
   }
+  /**
+   * Revoke every session for a DID: bumps the server-side epoch so every
+   * existing cookie bound to this DID stops validating, revokes the PDS
+   * OAuth session, and drops the local OAuth refresh token. Audit-logged.
+   *
+   * Idempotent: safe to call for a DID with no active sessions.
+   *
+   * Server-side / admin version. For a user-triggered "log me out of all
+   * devices", use `revokeAllSelf` so the current browser's cookie is also
+   * cleared on the response.
+   */
+  async revokeAll(did: string) {
+    this.store.del("epoch", did);
+    try {
+      await this.atproto.client.revoke(did);
+    } catch {
+      /* Local revocation still takes effect when the PDS is unreachable. */
+    }
+    this.store.del("at-session", did);
+    this.store.audit(did, null, "revoke-all");
+  }
+
+  /** Request-bound wrapper around `revokeAll`: requires a signed-in user,
+   *  revokes all their sessions, and clears the current browser cookie. */
+  async revokeAllSelf(req: AuthRequest, res: AuthResponse) {
+    const user = this.requireUser(req);
+    await this.revokeAll(user.did);
+    this.cookie(res, "", 0);
+    return { ok: true };
+  }
+
   async logout(req: AuthRequest, res: AuthResponse) {
     const user = this.current(req),
       token = this.token(req);

@@ -18,37 +18,9 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./atproto": {
-      "types": "./dist/auth/atproto.d.ts",
-      "import": "./dist/auth/atproto.js"
-    },
-    "./session": {
-      "types": "./dist/auth/service.d.ts",
-      "import": "./dist/auth/service.js"
-    },
-    "./store": {
-      "types": "./dist/auth/store.d.ts",
-      "import": "./dist/auth/store.js"
-    },
-    "./oidc": {
-      "types": "./dist/auth/oidc.d.ts",
-      "import": "./dist/auth/oidc.js"
-    },
-    "./transport": {
-      "types": "./dist/auth/transport.d.ts",
-      "import": "./dist/auth/transport.js"
-    },
     "./server": {
       "types": "./dist/auth/server.d.ts",
       "import": "./dist/auth/server.js"
-    },
-    "./gateway": {
-      "types": "./dist/identity/gateway.d.ts",
-      "import": "./dist/identity/gateway.js"
-    },
-    "./handles": {
-      "types": "./dist/identity/handles.d.ts",
-      "import": "./dist/identity/handles.js"
     },
     "./client": {
       "types": "./dist/client/index.d.ts",
@@ -70,7 +42,7 @@
     "@atproto-labs/fetch-node": "0.5.0",
     "@atproto/did": "0.5.7",
     "@atproto/oauth-client-node": "0.5.22",
-    "@atproto/syntax": "0.7.9",
+    "@atproto/syntax": "0.8.0",
     "openid-client": "6.9.1"
   },
   "peerDependencies": {
