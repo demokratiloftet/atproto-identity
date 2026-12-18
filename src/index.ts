@@ -13,6 +13,12 @@ export type {
 export { handleAuthRequest } from "./auth/server.ts";
 export type { AuthRoutes, HandleAuthRequestOptions } from "./auth/server.ts";
 
+export { sessionFor } from "./auth/session-bridge.ts";
+export type { Session } from "./auth/session-bridge.ts";
+
+export { buildAuth } from "./auth/env-builder.ts";
+export type { BuildAuthOptions } from "./auth/env-builder.ts";
+
 export { createPdsProvisioner } from "./identity/pds-provisioner.ts";
 export type { PdsProvisionerOptions } from "./identity/pds-provisioner.ts";
 
