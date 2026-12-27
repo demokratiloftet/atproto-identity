@@ -2,7 +2,7 @@
 // structural Session shape that atproto-client expects. The actual OAuth
 // restore is faked via the AuthContext's atproto.client; the point of the
 // test is to lock in that sessionFor returns { did, fetchHandler } with
-// fetchHandler carried through verbatim.
+// fetchHandler still bound to the restored session.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -28,13 +28,36 @@ function fakeAuth(restored: MinimalRestore): AuthContext {
 }
 
 test("sessionFor returns { did, fetchHandler } carried from the restored OAuth session", async () => {
-  const restoredFetch = async () => new Response("ok");
-  const auth = fakeAuth({ fetchHandler: restoredFetch });
+  const calls: string[] = [];
+  const auth = fakeAuth({
+    fetchHandler: async (path) => {
+      calls.push(path);
+      return new Response("ok");
+    },
+  });
   const session = await sessionFor(auth, "did:plc:alice");
   assert.equal(session.did, "did:plc:alice");
-  assert.equal(session.fetchHandler, restoredFetch);
+  const response = await session.fetchHandler?.("/xrpc/test");
+  assert.equal(await response?.text(), "ok");
+  assert.deepEqual(calls, ["/xrpc/test"]);
   // Does not fabricate an accessJwt; fetchHandler is the sole auth channel.
   assert.equal(session.accessJwt, undefined);
+});
+
+// @atproto/oauth-client's OAuthSession.fetchHandler is a prototype method
+// that reads `this`. Callers invoke it as `session.fetchHandler(...)`, where
+// `this` is the returned Session, not the OAuthSession.
+test("sessionFor keeps fetchHandler bound to the OAuth session", async () => {
+  class FakeOAuthSession {
+    #token = "access-token";
+    async fetchHandler(_path: string, _init?: RequestInit) {
+      return new Response(this.#token);
+    }
+  }
+  const auth = fakeAuth(new FakeOAuthSession());
+  const session = await sessionFor(auth, "did:plc:alice");
+  const response = await session.fetchHandler?.("/xrpc/test");
+  assert.equal(await response?.text(), "access-token");
 });
 
 test("sessionFor propagates errors from the underlying restore", async () => {

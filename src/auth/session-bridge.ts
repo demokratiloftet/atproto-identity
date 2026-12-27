@@ -34,5 +34,7 @@ export async function sessionFor(
   did: string,
 ): Promise<Session> {
   const oauth = await auth.atproto.client.restore(did);
-  return { did, fetchHandler: oauth.fetchHandler };
+  // fetchHandler is a method that reads `this`; bind it, since callers
+  // invoke it on the returned Session, not on the OAuth session.
+  return { did, fetchHandler: oauth.fetchHandler.bind(oauth) };
 }
